@@ -1,12 +1,9 @@
 <template>
-  <!-- 登录页面：独立全屏显示 -->
   <div v-if="isLoginPage" class="login-page-wrapper">
     <router-view />
   </div>
-  
-  <!-- 后台管理布局：登录后显示 -->
+
   <el-container v-else class="layout-container">
-    <!-- 侧边栏 -->
     <el-aside :width="isCollapse ? '64px' : '240px'" class="sidebar">
       <div class="logo-container">
         <div class="logo-icon">
@@ -16,7 +13,7 @@
           <span v-show="!isCollapse" class="logo-text">邮件备份系统</span>
         </transition>
       </div>
-      
+
       <el-menu
         :default-active="activeMenu"
         :collapse="isCollapse"
@@ -38,9 +35,7 @@
       </el-menu>
     </el-aside>
 
-    <!-- 主内容区域 -->
     <el-container>
-      <!-- 顶部导航栏 -->
       <el-header class="header">
         <div class="header-left">
           <el-button
@@ -55,14 +50,14 @@
             <el-breadcrumb-item>{{ currentPageName }}</el-breadcrumb-item>
           </el-breadcrumb>
         </div>
-        
+
         <div class="header-right">
           <el-dropdown @command="handleCommand" trigger="click">
             <div class="user-info">
               <el-avatar :size="36" class="user-avatar">
                 <el-icon><UserFilled /></el-icon>
               </el-avatar>
-              <span class="username">{{ userInfo.username || 'Admin' }}</span>
+              <span class="username">{{ userInfo.username || "Admin" }}</span>
               <el-icon class="arrow-icon"><ArrowDown /></el-icon>
             </div>
             <template #dropdown>
@@ -85,7 +80,6 @@
         </div>
       </el-header>
 
-      <!-- 主内容 -->
       <el-main class="main-content">
         <router-view />
       </el-main>
@@ -94,9 +88,9 @@
 </template>
 
 <script setup>
-import { computed, ref, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { computed, ref, onMounted } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { ElMessage, ElMessageBox } from "element-plus";
 import {
   Document,
   Refresh,
@@ -107,69 +101,71 @@ import {
   User,
   Setting,
   SwitchButton,
-  ArrowDown
-} from '@element-plus/icons-vue'
+  ArrowDown,
+} from "@element-plus/icons-vue";
 
-const route = useRoute()
-const router = useRouter()
-const isCollapse = ref(false)
-const userInfo = ref({})
+const route = useRoute();
+const router = useRouter();
+const isCollapse = ref(false);
+const userInfo = ref({});
 
-const activeMenu = computed(() => route.path)
-const isLoginPage = computed(() => route.path === '/login')
+const activeMenu = computed(() => route.path);
+const isLoginPage = computed(() => route.path === "/login");
 
 const currentPageName = computed(() => {
-  if (route.path.startsWith('/backup-records/')) {
-    return '备份详情'
+  if (route.path.startsWith("/backup-records/")) {
+    return "备份详情";
   }
   const routeMap = {
-    '/backup-records': '备份记录',
-    '/restore-records': '恢复记录'
-  }
-  return routeMap[route.path] || '首页'
-})
+    "/backup-records": "备份记录",
+    "/restore-records": "恢复记录",
+  };
+  return routeMap[route.path] || "首页";
+});
 
 const toggleCollapse = () => {
-  isCollapse.value = !isCollapse.value
-}
+  isCollapse.value = !isCollapse.value;
+};
 
 const handleCommand = (command) => {
   switch (command) {
-    case 'logout':
-      handleLogout()
-      break
-    case 'profile':
-      ElMessage.info('个人中心功能开发中')
-      break
-    case 'settings':
-      ElMessage.info('系统设置功能开发中')
-      break
+    case "logout":
+      handleLogout();
+      break;
+    case "profile":
+      ElMessage.info("个人中心功能开发中");
+      break;
+    case "settings":
+      ElMessage.info("系统设置功能开发中");
+      break;
   }
-}
+};
 
 const handleLogout = () => {
-  ElMessageBox.confirm('确定要退出登录吗？', '提示', {
-    confirmButtonText: '确定',
-    cancelButtonText: '取消',
-    type: 'warning'
-  }).then(() => {
-    localStorage.removeItem('token')
-    localStorage.removeItem('user')
-    ElMessage.success('已退出')
-    router.push('/login')
-  }).catch(() => {})
-}
+  ElMessageBox.confirm("确定要退出登录吗？", "提示", {
+    confirmButtonText: "确定",
+    cancelButtonText: "取消",
+    type: "warning",
+  })
+    .then(() => {
+      localStorage.removeItem("token");
+      localStorage.removeItem("user");
+      ElMessage.success("已退出");
+      router.push("/login");
+    })
+    .catch(() => {});
+};
 
 onMounted(() => {
-  const userStr = localStorage.getItem('user')
+  const userStr = localStorage.getItem("user");
   if (userStr) {
     try {
-      userInfo.value = JSON.parse(userStr)
+      userInfo.value = JSON.parse(userStr);
     } catch (e) {
-      console.error('解析用户信息失败', e)
+      console.error("解析用户信息失败", e);
     }
   }
-})
+});
 </script>
 
 <style scoped>
@@ -177,7 +173,7 @@ onMounted(() => {
   height: 100vh;
 }
 
-/* 侧边栏样式 */
+/* 侧边栏基础样式 */
 .sidebar {
   background-color: #1f2937;
   transition: width 0.3s;
@@ -192,8 +188,8 @@ onMounted(() => {
   justify-content: center;
   padding: 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  gap: 0;
   transition: all 0.3s;
+  width: 100%;
 }
 
 .logo-icon {
@@ -210,6 +206,7 @@ onMounted(() => {
 }
 
 .logo-text {
+  margin-left: 12px;
   font-size: 18px;
   font-weight: 600;
   color: white;
@@ -233,29 +230,29 @@ onMounted(() => {
   overflow-x: hidden;
 }
 
-/* 折叠状态下的样式 */
+/* --- 核心修复：折叠状态图标居中 --- */
 :deep(.el-menu--collapse) {
-  width: 64px;
+  width: 64px !important;
 }
 
 :deep(.el-menu--collapse .el-menu-item) {
-  padding: 0 20px !important;
-  justify-content: center;
-  text-align: center;
+  margin: 4px 0 !important; /* 折叠时必须取消左右 margin */
+  padding: 0 !important;
+  display: flex !important;
+  justify-content: center !important;
 }
 
-:deep(.el-menu--collapse .el-menu-item .el-icon) {
-  margin: 0;
-  font-size: 20px;
+:deep(.el-menu--collapse .el-tooltip__trigger) {
+  padding: 0 !important;
+  display: flex !important;
+  justify-content: center !important;
+  align-items: center !important;
 }
 
-:deep(.el-menu--collapse .el-menu-item.is-active) {
-  background-color: rgba(96, 165, 250, 0.2) !important;
+:deep(.el-menu--collapse .el-icon) {
+  margin: 0 !important;
 }
-
-:deep(.el-menu--collapse .el-menu-item.is-active .el-icon) {
-  color: #60a5fa;
-}
+/* ------------------------------- */
 
 .sidebar-menu::-webkit-scrollbar {
   width: 6px;
@@ -291,12 +288,6 @@ onMounted(() => {
   width: 36px;
   height: 36px;
   padding: 0;
-  transition: all 0.3s;
-}
-
-.collapse-btn:hover {
-  color: #3b82f6;
-  background-color: #f3f4f6;
 }
 
 .breadcrumb-nav {
@@ -338,27 +329,26 @@ onMounted(() => {
   font-size: 12px;
 }
 
-/* 登录页面包装器 */
 .login-page-wrapper {
   width: 100vw;
   height: 100vh;
   overflow: hidden;
 }
 
-/* 主内容区域 */
 .main-content {
   background: #f9fafb;
   padding: 24px;
   min-height: calc(100vh - 64px);
 }
 
-/* Element Plus 菜单样式覆盖 */
+/* 展开状态下的菜单项 */
 :deep(.el-menu-item) {
   height: 56px;
   line-height: 56px;
   margin: 4px 12px;
   display: flex;
   align-items: center;
+  border-radius: 4px;
 }
 
 :deep(.el-menu-item:hover) {
@@ -370,8 +360,9 @@ onMounted(() => {
   color: #60a5fa !important;
 }
 
-:deep(.el-menu-item.is-active::before) {
-  content: '';
+/* 仅在非折叠状态下显示左侧激活条 */
+:deep(.el-menu:not(.el-menu--collapse) .el-menu-item.is-active::before) {
+  content: "";
   position: absolute;
   left: 0;
   top: 50%;
@@ -379,11 +370,6 @@ onMounted(() => {
   width: 3px;
   height: 20px;
   background: #60a5fa;
-}
-
-:deep(.el-menu-item.is-disabled) {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 :deep(.el-breadcrumb__inner) {
@@ -394,11 +380,4 @@ onMounted(() => {
 :deep(.el-breadcrumb__inner.is-link) {
   color: #3b82f6;
 }
-
-:deep(.el-dropdown-menu__item) {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 </style>
-
