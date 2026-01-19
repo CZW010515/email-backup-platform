@@ -39,9 +39,15 @@ const router = createRouter({
 // 简单路由守卫：未登录跳转登录页
 router.beforeEach((to, from, next) => {
   const token = localStorage.getItem('token')
+  // 允许访问登录页
   if (to.path === '/login') {
+    // 如果已登录，访问登录页时重定向到首页
+    if (token) {
+      return next('/backup-records')
+    }
     return next()
   }
+  // 其他页面需要登录
   if (!token) {
     return next('/login')
   }
