@@ -5,13 +5,15 @@ from flask_restful import Resource, reqparse
 from flask import request
 from app import db
 from app.models import RestoreRecord, BackupRecord, MailIndex
+from app.utils.jwt_auth import login_required
 import json
 
 
 class RestoreMail(Resource):
     """恢复邮件API"""
+    method_decorators = [login_required]
     
-    def post(self):
+    def post(self, current_user=None):
         """执行邮件恢复"""
         # 直接从请求中获取JSON数据
         data = request.get_json(force=True) or {}
@@ -51,18 +53,18 @@ class RestoreMail(Resource):
         
         # 执行恢复逻辑
         from app.services.restore_service import RestoreService
-        from app.config import DevelopmentConfig
+        from flask import current_app
         
-        config = DevelopmentConfig()
+        cfg = current_app.config
         restore_service = RestoreService(
-            host=config.MADDY_HOST,
-            port=config.MADDY_PORT,
-            user=config.MADDY_USER,
-            password=config.MADDY_PASSWORD,
-            use_ssl=config.MADDY_USE_SSL
+            host=cfg.get("MADDY_HOST"),
+            port=cfg.get("MADDY_PORT"),
+            user=cfg.get("MADDY_USER"),
+            password=cfg.get("MADDY_PASSWORD"),
+            use_ssl=cfg.get("MADDY_USE_SSL", True)
         )
         
-        restore_user = 'admin'  # TODO: 从token获取当前用户
+        restore_user = current_user.get("username") if current_user else 'admin'
         success_count, failed_count, error_message = restore_service.restore_mails(
             backup_record_id=backup_record_id,
             mail_index_ids=mail_ids,
@@ -93,6 +95,7 @@ class RestoreMail(Resource):
 
 class RestoreRecords(Resource):
     """恢复记录列表API"""
+    method_decorators = [login_required]
     
     def get(self):
         """获取恢复记录列表"""

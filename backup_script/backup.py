@@ -277,17 +277,16 @@ class MailBackup:
 
                         # 加密邮件（如果需要）
                         if encrypt:
-                            try:
-                                from app.config import DevelopmentConfig
+                            from app.config import DevelopmentConfig
 
-                                config = DevelopmentConfig()
-                                cert_path = getattr(config, "SMIME_CERT_PATH", None)
-                                encrypted_data = encrypt_mail(
-                                    mail_info["raw_bytes"], cert_path=cert_path
-                                )
-                            except:
-                                # 如果加密失败，使用简单加密
-                                encrypted_data = encrypt_mail(mail_info["raw_bytes"])
+                            config = DevelopmentConfig()
+                            cert_path = getattr(config, "SMIME_CERT_PATH", None)
+                            if not cert_path or not os.path.exists(cert_path):
+                                raise RuntimeError("SMIME证书未配置，无法执行加密备份")
+
+                            encrypted_data = encrypt_mail(
+                                mail_info["raw_bytes"], cert_path=cert_path
+                            )
                             with open(mail_filepath, "wb") as f:
                                 f.write(encrypted_data)
                         else:

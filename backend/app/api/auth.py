@@ -8,6 +8,7 @@ from app import db
 from app.models import User
 from app.utils.jwt_auth import generate_token, verify_token, get_token_from_request
 import hashlib
+import bcrypt
 
 
 class Login(Resource):
@@ -29,11 +30,14 @@ class Login(Resource):
         if not user:
             return {"code": 401, "message": "用户名或密码错误", "data": None}, 401
 
-        # 验证密码（简单哈希，实际应该使用bcrypt）
-        password_hash = hashlib.sha256(password.encode()).hexdigest()
-
-        if user.password_hash != password_hash:
-            return {"code": 401, "message": "用户名或密码错误", "data": None}, 401
+        # 验证密码：优先 bcrypt，兼容历史 sha256
+        if user.password_hash.startswith("$2b$") or user.password_hash.startswith("$2a$"):
+            if not bcrypt.checkpw(password.encode(), user.password_hash.encode()):
+                return {"code": 401, "message": "用户名或密码错误", "data": None}, 401
+        else:
+            legacy = hashlib.sha256(password.encode()).hexdigest()
+            if user.password_hash != legacy:
+                return {"code": 401, "message": "用户名或密码错误", "data": None}, 401
 
         # 生成JWT token
         token = generate_token(user.id, user.username, user.role)

@@ -5,6 +5,7 @@
 from flask_restful import Resource, reqparse
 from flask import jsonify
 from app import db, api
+from app.utils.jwt_auth import login_required
 from app.models import BackupRecord, MailIndex
 from datetime import datetime
 
@@ -18,6 +19,7 @@ parser.add_argument("end_date", type=str, help="结束日期", location='args')
 
 
 class BackupRecords(Resource):
+    method_decorators = [login_required]
     """备份记录列表API"""
 
     def get(self):
@@ -68,6 +70,7 @@ class BackupRecords(Resource):
 
 
 class BackupDetail(Resource):
+    method_decorators = [login_required]
     """备份记录详情API"""
 
     def get(self, id):
@@ -78,6 +81,7 @@ class BackupDetail(Resource):
 
 
 class BackupMails(Resource):
+    method_decorators = [login_required]
     """备份中的邮件列表API"""
 
     def get(self, id):
@@ -112,6 +116,7 @@ class BackupMails(Resource):
 
 class TriggerBackup(Resource):
     """手动触发备份API"""
+    method_decorators = [login_required]
 
     def post(self):
         """手动触发备份任务"""

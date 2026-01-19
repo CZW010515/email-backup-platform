@@ -33,6 +33,10 @@ request.interceptors.response.use(
     const res = response.data
     // 如果返回的状态码不是200，说明有错误
     if (res.code !== 200) {
+      if (res.code === 401) {
+        localStorage.removeItem('token')
+        localStorage.removeItem('user')
+      }
       ElMessage.error(res.message || '请求失败')
       return Promise.reject(new Error(res.message || '请求失败'))
     }
