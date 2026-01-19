@@ -36,15 +36,6 @@
           <template #title>恢复记录</template>
         </el-menu-item>
       </el-menu>
-      
-      <div class="sidebar-footer">
-        <el-button
-          :icon="isCollapse ? Expand : Fold"
-          @click="toggleCollapse"
-          text
-          class="collapse-btn"
-        />
-      </div>
     </el-aside>
 
     <!-- 主内容区域 -->
@@ -52,7 +43,14 @@
       <!-- 顶部导航栏 -->
       <el-header class="header">
         <div class="header-left">
-          <el-breadcrumb separator="/">
+          <el-button
+            :icon="isCollapse ? Expand : Fold"
+            @click="toggleCollapse"
+            text
+            circle
+            class="collapse-btn"
+          />
+          <el-breadcrumb separator="/" class="breadcrumb-nav">
             <el-breadcrumb-item :to="{ path: '/' }">首页</el-breadcrumb-item>
             <el-breadcrumb-item>{{ currentPageName }}</el-breadcrumb-item>
           </el-breadcrumb>
@@ -192,9 +190,10 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 16px;
+  padding: 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  gap: 12px;
+  gap: 0;
+  transition: all 0.3s;
 }
 
 .logo-icon {
@@ -229,8 +228,33 @@ onMounted(() => {
 
 .sidebar-menu {
   border: none;
-  height: calc(100vh - 128px);
+  height: calc(100vh - 64px);
   overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* 折叠状态下的样式 */
+:deep(.el-menu--collapse) {
+  width: 64px;
+}
+
+:deep(.el-menu--collapse .el-menu-item) {
+  padding: 0 20px !important;
+  justify-content: center;
+  text-align: center;
+}
+
+:deep(.el-menu--collapse .el-menu-item .el-icon) {
+  margin: 0;
+  font-size: 20px;
+}
+
+:deep(.el-menu--collapse .el-menu-item.is-active) {
+  background-color: rgba(96, 165, 250, 0.2) !important;
+}
+
+:deep(.el-menu--collapse .el-menu-item.is-active .el-icon) {
+  color: #60a5fa;
 }
 
 .sidebar-menu::-webkit-scrollbar {
@@ -242,27 +266,6 @@ onMounted(() => {
   border-radius: 3px;
 }
 
-.sidebar-footer {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 64px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.collapse-btn {
-  color: #9ca3af;
-  font-size: 18px;
-}
-
-.collapse-btn:hover {
-  color: #60a5fa;
-}
-
 /* 顶部导航栏样式 */
 .header {
   background: white;
@@ -272,10 +275,32 @@ onMounted(() => {
   justify-content: space-between;
   padding: 0 24px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+  height: 64px;
 }
 
 .header-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
   flex: 1;
+}
+
+.collapse-btn {
+  color: #6b7280;
+  font-size: 18px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  transition: all 0.3s;
+}
+
+.collapse-btn:hover {
+  color: #3b82f6;
+  background-color: #f3f4f6;
+}
+
+.breadcrumb-nav {
+  margin-left: 0;
 }
 
 .header-right {
@@ -290,7 +315,6 @@ onMounted(() => {
   gap: 8px;
   cursor: pointer;
   padding: 4px 12px;
-  border-radius: 8px;
   transition: all 0.3s;
 }
 
@@ -333,7 +357,8 @@ onMounted(() => {
   height: 56px;
   line-height: 56px;
   margin: 4px 12px;
-  border-radius: 8px;
+  display: flex;
+  align-items: center;
 }
 
 :deep(.el-menu-item:hover) {
@@ -354,7 +379,6 @@ onMounted(() => {
   width: 3px;
   height: 20px;
   background: #60a5fa;
-  border-radius: 0 2px 2px 0;
 }
 
 :deep(.el-menu-item.is-disabled) {

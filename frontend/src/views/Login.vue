@@ -503,7 +503,6 @@ onMounted(() => {
 }
 
 .custom-input :deep(.el-input__wrapper) {
-  border-radius: 8px;
   border: 1px solid #e5e7eb;
   background-color: #f9fafb;
   box-shadow: none;
@@ -556,7 +555,6 @@ onMounted(() => {
 }
 
 .custom-input :deep(.el-select__wrapper) {
-  border-radius: 6px;
   border: 1px solid #d1d5db;
   background-color: #f3f4f6;
   box-shadow: none;
@@ -582,7 +580,6 @@ onMounted(() => {
 .login-button {
   width: 100%;
   height: 48px;
-  border-radius: 8px;
   font-size: 15px;
   font-weight: 600;
   background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);

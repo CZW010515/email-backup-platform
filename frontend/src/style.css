@@ -45,29 +45,8 @@ body {
 
 /* Element Plus 组件样式优化 */
 .el-card {
-  border-radius: 12px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   border: 1px solid #e5e7eb;
-}
-
-.el-table {
-  border-radius: 8px;
-  overflow: hidden;
-}
-
-.el-button {
-  border-radius: 8px;
-  font-weight: 500;
-  transition: all 0.3s;
-}
-
-.el-input__wrapper {
-  border-radius: 8px;
-  transition: all 0.3s;
-}
-
-.el-select .el-input__wrapper {
-  border-radius: 8px;
 }
 
 /* 过渡动画 */
