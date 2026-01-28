@@ -34,8 +34,9 @@
 │   │   ├── models.py
 │   │   ├── api/         # API路由
 │   │   └── services/    # 业务逻辑
-│   ├── requirements.txt
 │   └── run.py
+│
+├── requirements.txt      # Python依赖（统一在根目录）
 │
 ├── frontend/            # Vue.js前端
 │   ├── src/
