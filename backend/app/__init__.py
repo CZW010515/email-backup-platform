@@ -5,7 +5,6 @@ Flask应用初始化
 from flask import Flask
 from flask_cors import CORS
 from flask_sqlalchemy import SQLAlchemy
-from flask_restful import Api
 from app.config import Config
 
 # 初始化扩展
@@ -35,25 +34,12 @@ def create_app(config_class=Config):
     # 初始化扩展
     db.init_app(app)
 
-    # 创建API实例（prefix在创建时传入）
-    api = Api(app, prefix="/api")
-
-    # 注册蓝图/路由
-    from app.api import backup, restore, auth
-    from app.api.backup import BackupRecords, BackupDetail, BackupMails, TriggerBackup
-    from app.api.restore import RestoreMail, RestoreRecords
-    from app.api.auth import Login, Logout, CurrentUser
-
-    # 注册API资源（路径不需要包含/api前缀，因为Api已经设置了prefix）
-    api.add_resource(BackupRecords, "/backup-records")
-    api.add_resource(BackupDetail, "/backup-records/<int:id>")
-    api.add_resource(BackupMails, "/backup-records/<int:id>/mails")
-    api.add_resource(TriggerBackup, "/backup/trigger")
-    api.add_resource(RestoreMail, "/restore")
-    api.add_resource(RestoreRecords, "/restore-records")
-    api.add_resource(Login, "/auth/login")
-    api.add_resource(Logout, "/auth/logout")
-    api.add_resource(CurrentUser, "/auth/me")
+    # 注册蓝图
+    from app.api import auth_bp, backup_bp, restore_bp
+    
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(backup_bp)
+    app.register_blueprint(restore_bp)
 
     # 创建数据库表
     with app.app_context():
