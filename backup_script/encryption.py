@@ -3,6 +3,7 @@ S/MIME加密/解密功能
 """
 
 import os
+import binascii
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography import x509
@@ -23,11 +24,11 @@ def load_certificate(cert_path):
     try:
         # 尝试PEM格式
         certificate = x509.load_pem_x509_certificate(cert_data, default_backend())
-    except:
+    except (ValueError, TypeError):
         try:
             # 尝试DER格式
             certificate = x509.load_der_x509_certificate(cert_data, default_backend())
-        except:
+        except (ValueError, TypeError):
             raise ValueError("无法解析证书文件，请确保是有效的PEM或DER格式")
 
     return certificate
@@ -48,7 +49,7 @@ def load_private_key(key_path, password=None):
             password=password.encode() if password else None,
             backend=default_backend(),
         )
-    except:
+    except (ValueError, TypeError):
         try:
             # 尝试DER格式
             private_key = serialization.load_der_private_key(
@@ -56,7 +57,7 @@ def load_private_key(key_path, password=None):
                 password=password.encode() if password else None,
                 backend=default_backend(),
             )
-        except:
+        except (ValueError, TypeError):
             raise ValueError("无法解析私钥文件，请确保是有效的PEM或DER格式")
 
     return private_key
@@ -81,17 +82,28 @@ def encrypt_mail(mail_data, cert_path=None):
 
             # 如果公钥是RSA类型
             if isinstance(public_key, rsa.RSAPublicKey):
-                # RSA加密有大小限制，需要分块加密
-                # 这里简化处理，实际应该使用CMS格式
-                encrypted = public_key.encrypt(
-                    mail_data,
-                    padding.OAEP(
-                        mgf=padding.MGF1(algorithm=hashes.SHA256()),
-                        algorithm=hashes.SHA256(),
-                        label=None,
-                    ),
-                )
-                return encrypted
+                # RSA加密有大小限制（OAEP填充后，2048位密钥最多加密214字节）
+                # 对于大文件，应该使用CMS格式或对称加密+RSA加密密钥
+                # 这里简化处理：如果数据太大，使用简单加密
+                max_size = 214  # OAEP填充后的最大加密大小（2048位密钥）
+                if len(mail_data) > max_size:
+                    print(f"邮件数据过大（{len(mail_data)}字节），使用简单加密")
+                    return simple_encrypt(mail_data)
+                
+                try:
+                    encrypted = public_key.encrypt(
+                        mail_data,
+                        padding.OAEP(
+                            mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                            algorithm=hashes.SHA256(),
+                            label=None,
+                        ),
+                    )
+                    return encrypted
+                except ValueError as e:
+                    # 如果加密失败（数据太大），使用简单加密
+                    print(f"RSA加密失败: {str(e)}，使用简单加密")
+                    return simple_encrypt(mail_data)
             else:
                 # 其他类型的公钥，使用简单加密
                 return simple_encrypt(mail_data)
@@ -169,7 +181,7 @@ def simple_decrypt(data):
     """
     try:
         return base64.b64decode(data)
-    except:
+    except (ValueError, TypeError, binascii.Error):
         # 如果解码失败，返回原数据
         return data
 

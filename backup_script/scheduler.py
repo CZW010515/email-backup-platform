@@ -110,9 +110,8 @@ class BackupScheduler:
 
         # 如果使用Windows任务计划
         if self.use_windows_task and create_windows_task:
-            # 获取当前脚本路径
-            current_dir = os.path.dirname(os.path.abspath(__file__))
-            script_path = os.path.join(current_dir, "scheduler.py")
+            # 获取当前脚本的完整绝对路径
+            script_path = os.path.abspath(__file__)
             
             if self.windows_scheduler.create_task(script_path, time_str):
                 logger.info(f"Windows任务计划已创建: 每天 {time_str} 执行备份")

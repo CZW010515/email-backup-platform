@@ -74,7 +74,7 @@ class MailBackup:
             try:
                 self.mail.close()
                 self.mail.logout()
-            except:
+            except Exception:
                 pass
 
     def get_last_backup_time(self):
@@ -162,7 +162,7 @@ class MailBackup:
             # 解析日期
             try:
                 mail_date = email.utils.parsedate_to_datetime(date_str)
-            except:
+            except (ValueError, TypeError, AttributeError):
                 mail_date = datetime.utcnow()
 
             # 生成邮件唯一ID
@@ -277,8 +277,6 @@ class MailBackup:
 
                         # 加密邮件（如果需要）
                         if encrypt:
-                            from app.config import DevelopmentConfig
-
                             config = DevelopmentConfig()
                             cert_path = getattr(config, "SMIME_CERT_PATH", None)
                             if not cert_path or not os.path.exists(cert_path):
@@ -329,10 +327,14 @@ class MailBackup:
 
             except Exception as e:
                 print(f"备份过程出错: {str(e)}")
-                if "backup_record" in locals():
-                    backup_record.status = "failed"
-                    backup_record.error_message = str(e)
-                    db.session.commit()
+                # 如果备份记录已创建，更新状态为失败
+                try:
+                    if 'backup_record' in locals() and backup_record:
+                        backup_record.status = "failed"
+                        backup_record.error_message = str(e)
+                        db.session.commit()
+                except Exception:
+                    pass  # 如果更新失败，忽略错误
                 return None
 
             finally:

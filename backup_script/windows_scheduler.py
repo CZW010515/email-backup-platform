@@ -69,7 +69,7 @@ class WindowsTaskScheduler:
                 existing_task = self.root_folder.GetTask(self.task_name)
                 logger.info(f"任务 '{self.task_name}' 已存在，将删除旧任务")
                 self.root_folder.DeleteTask(self.task_name, 0)
-            except:
+            except Exception:
                 pass  # 任务不存在，继续创建
 
             # 创建任务定义
@@ -142,7 +142,7 @@ class WindowsTaskScheduler:
         try:
             self.root_folder.GetTask(self.task_name)
             return True
-        except:
+        except Exception:
             return False
 
     def get_task_info(self):
