@@ -149,14 +149,38 @@ MADDY_HOST=localhost
 MADDY_PORT=143
 ```
 
+## 定时任务配置
+
+### 使用 schedule 库（跨平台，开发环境推荐）
+
+```bash
+# 启动定时任务服务
+cd backup_script
+python scheduler.py
+```
+
+### 使用 Windows 任务计划（Windows 生产环境推荐）
+
+```bash
+# 安装 pywin32（如果未安装）
+pip install pywin32
+python -m pywin32_postinstall -install
+
+# 创建 Windows 任务计划
+cd backup_script
+python windows_scheduler.py
+```
+
+详细说明请参考：[Windows任务计划使用说明](backup_script/README_WINDOWS_TASK.md)
+
 ## 待实现功能
 
-- [ ] 完整的备份脚本实现
-- [ ] S/MIME加密/解密功能
-- [ ] 用户认证和权限管理
-- [ ] 定时任务调度
-- [ ] 邮件恢复到Maddy服务器
-- [ ] 系统配置管理
+- [x] 完整的备份脚本实现
+- [x] S/MIME加密/解密功能
+- [x] 用户认证和权限管理
+- [x] 定时任务调度（支持 schedule 和 pywin32）
+- [x] 邮件恢复到Maddy服务器
+- [ ] 系统配置管理界面
 
 ## 许可证
 
