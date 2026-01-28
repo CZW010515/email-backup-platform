@@ -7,7 +7,6 @@ import imaplib
 import email
 from email.header import decode_header
 from datetime import datetime, timedelta
-import json
 import hashlib
 from pathlib import Path
 import sys
@@ -329,7 +328,7 @@ class MailBackup:
                 print(f"备份过程出错: {str(e)}")
                 # 如果备份记录已创建，更新状态为失败
                 try:
-                    if 'backup_record' in locals() and backup_record:
+                    if "backup_record" in locals() and backup_record:
                         backup_record.status = "failed"
                         backup_record.error_message = str(e)
                         db.session.commit()

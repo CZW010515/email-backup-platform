@@ -93,7 +93,16 @@ class WindowsTaskScheduler:
 
             # 设置操作（执行Python脚本）
             action = task_def.Actions.Create(0)  # TASK_ACTION_EXEC = 0
-            python_exe = sys.executable  # 使用当前Python解释器
+            
+            # 优先使用虚拟环境中的Python解释器，否则使用当前Python解释器
+            venv_python = os.path.join(os.path.dirname(os.path.dirname(__file__)), "venv", "Scripts", "python.exe")
+            if os.path.exists(venv_python):
+                python_exe = venv_python
+                logger.info(f"使用虚拟环境Python: {python_exe}")
+            else:
+                python_exe = sys.executable
+                logger.info(f"使用系统Python: {python_exe}")
+            
             action.Path = python_exe
             action.Arguments = f'"{script_path}"'
             action.WorkingDirectory = os.path.dirname(script_path)

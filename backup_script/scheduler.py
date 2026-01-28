@@ -1,21 +1,25 @@
 """
-定时任务调度
-支持两种模式：
-1. schedule库（跨平台，适用于开发环境）
-2. pywin32 Windows任务计划（Windows生产环境推荐）
+定时任务调度器（基于 pywin32 Windows 任务计划）
+用于在Windows系统上创建和管理定时备份任务
+
+根据项目要求：基于Python的邮件自动备份及Web管理系统
+开发环境：Maddy、Python、Flask、MySQL、pywin32、OpenSSL
 """
 
 import os
 import sys
-import schedule
-import time
-import threading
+
+# 添加项目根目录到路径（确保可以导入app模块）
+project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, project_root)
+sys.path.insert(0, os.path.join(project_root, "backend"))
+
 from backup_script.backup import MailBackup
 from app import create_app
 from app.config import DevelopmentConfig
 import logging
 
-# 尝试导入pywin32
+# 导入pywin32 Windows任务计划模块（必需）
 try:
     from backup_script.windows_scheduler import WindowsTaskScheduler, PYWIN32_AVAILABLE
 except ImportError:
@@ -28,30 +32,30 @@ logger = logging.getLogger(__name__)
 
 
 class BackupScheduler:
-    """备份任务调度器"""
+    """备份任务调度器（基于 pywin32 Windows 任务计划）"""
 
-    def __init__(self, use_windows_task=False):
+    def __init__(self, task_name="MailBackupTask"):
         """
         初始化备份任务调度器
 
         Args:
-            use_windows_task: 是否使用Windows任务计划（仅Windows系统有效）
+            task_name: Windows任务计划名称，默认为 "MailBackupTask"
+        
+        Raises:
+            RuntimeError: 如果 pywin32 未安装或不可用
         """
-        self.running = False
-        self.thread = None
-        self.use_windows_task = use_windows_task and PYWIN32_AVAILABLE
-        self.windows_scheduler = None
+        if not PYWIN32_AVAILABLE:
+            raise RuntimeError(
+                "pywin32未安装，无法使用Windows任务计划功能。\n"
+                "请安装pywin32: pip install pywin32==311"
+            )
 
-        if self.use_windows_task:
-            try:
-                self.windows_scheduler = WindowsTaskScheduler(task_name="MailBackupTask")
-                logger.info("已启用Windows任务计划模式")
-            except Exception as e:
-                logger.warning(f"无法启用Windows任务计划，将使用schedule库: {str(e)}")
-                self.use_windows_task = False
+        self.task_name = task_name
+        self.windows_scheduler = WindowsTaskScheduler(task_name=task_name)
+        logger.info(f"备份任务调度器已初始化（任务名称: {task_name}）")
 
     def run_backup(self):
-        """执行备份任务"""
+        """执行备份任务（由Windows任务计划调用）"""
         logger.info("开始执行定时备份任务...")
 
         try:
@@ -67,27 +71,32 @@ class BackupScheduler:
                 use_ssl=config.MADDY_USE_SSL,
             )
 
-            # 执行备份
+            # 执行备份（使用S/MIME加密）
             backup_id = backup.backup_mails(
                 backup_storage_path=config.BACKUP_STORAGE_PATH, encrypt=True
             )
 
             if backup_id:
                 logger.info(f"备份任务完成，记录ID: {backup_id}")
+                return backup_id
             else:
                 logger.error("备份任务失败")
+                return None
 
         except Exception as e:
             logger.error(f"备份任务执行出错: {str(e)}")
+            raise
 
-    def start(self, schedule_time=None, create_windows_task=False):
+    def create_task(self, schedule_time=None):
         """
-        启动定时任务
+        创建Windows任务计划
 
         Args:
             schedule_time: 定时规则，例如 "02:00" 表示每天凌晨2点
                            如果为None，使用配置文件中的设置
-            create_windows_task: 是否创建Windows任务计划（仅Windows系统有效）
+        
+        Returns:
+            bool: 创建成功返回True，失败返回False
         """
         config = DevelopmentConfig()
         schedule_str = schedule_time or config.BACKUP_SCHEDULE
@@ -108,64 +117,109 @@ class BackupScheduler:
         else:
             time_str = "02:00"
 
-        # 如果使用Windows任务计划
-        if self.use_windows_task and create_windows_task:
-            # 获取当前脚本的完整绝对路径
-            script_path = os.path.abspath(__file__)
-            
-            if self.windows_scheduler.create_task(script_path, time_str):
-                logger.info(f"Windows任务计划已创建: 每天 {time_str} 执行备份")
-                logger.info("任务将在Windows任务计划程序中自动运行，无需保持程序运行")
-                return
-            else:
-                logger.warning("创建Windows任务计划失败，将使用schedule库模式")
+        # 获取备份脚本的完整绝对路径
+        # 使用 backup.py 作为执行脚本（因为这是实际的备份逻辑）
+        backup_script_path = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "backup.py")
+        )
 
-        # 使用schedule库（跨平台模式）
-        schedule.every().day.at(time_str).do(self.run_backup)
-        logger.info(f"定时任务已设置: 每天 {time_str} 执行备份")
+        # 创建Windows任务计划
+        if self.windows_scheduler.create_task(backup_script_path, time_str):
+            logger.info(f"Windows任务计划已创建: 每天 {time_str} 执行备份")
+            logger.info(f"任务名称: {self.task_name}")
+            logger.info("任务将在Windows任务计划程序中自动运行，无需保持程序运行")
+            logger.info("可以在Windows任务计划程序中查看和管理该任务")
+            return True
+        else:
+            logger.error("创建Windows任务计划失败")
+            return False
 
-        self.running = True
+    def delete_task(self):
+        """
+        删除Windows任务计划
 
-        # 在后台线程中运行
-        def run_scheduler():
-            while self.running:
-                schedule.run_pending()
-                time.sleep(60)  # 每分钟检查一次
+        Returns:
+            bool: 删除成功返回True，失败返回False
+        """
+        if self.windows_scheduler.delete_task():
+            logger.info(f"Windows任务计划已删除: {self.task_name}")
+            return True
+        else:
+            logger.error(f"删除Windows任务计划失败: {self.task_name}")
+            return False
 
-        self.thread = threading.Thread(target=run_scheduler, daemon=True)
-        self.thread.start()
-        logger.info("定时任务调度器已启动（schedule库模式）")
+    def task_exists(self):
+        """
+        检查Windows任务计划是否存在
 
-    def stop(self):
-        """停止定时任务"""
-        self.running = False
-        logger.info("定时任务调度器已停止")
+        Returns:
+            bool: 存在返回True，不存在返回False
+        """
+        return self.windows_scheduler.task_exists()
+
+    def get_task_info(self):
+        """
+        获取Windows任务计划信息
+
+        Returns:
+            dict: 任务信息字典，如果任务不存在则返回None
+        """
+        return self.windows_scheduler.get_task_info()
+
+    def enable_task(self, enabled=True):
+        """
+        启用或禁用Windows任务计划
+
+        Args:
+            enabled: True表示启用，False表示禁用
+
+        Returns:
+            bool: 操作成功返回True，失败返回False
+        """
+        if self.windows_scheduler.enable_task(enabled):
+            status = "启用" if enabled else "禁用"
+            logger.info(f"Windows任务计划已{status}: {self.task_name}")
+            return True
+        else:
+            logger.error(f"{'启用' if enabled else '禁用'}Windows任务计划失败: {self.task_name}")
+            return False
 
     def trigger_now(self):
-        """立即触发一次备份"""
+        """
+        立即触发一次备份（不通过任务计划）
+
+        注意：这个方法会立即执行备份，不会创建任务计划
+        """
         logger.info("手动触发备份任务...")
-        self.run_backup()
+        return self.run_backup()
 
 
 def main():
-    """主函数 - 启动定时任务"""
-    scheduler = BackupScheduler()
-
+    """主函数 - 创建Windows任务计划"""
     try:
-        # 启动定时任务
-        scheduler.start()
+        scheduler = BackupScheduler()
 
-        # 保持运行
-        logger.info("定时任务服务运行中，按 Ctrl+C 停止...")
-        while True:
-            time.sleep(1)
+        # 检查任务是否已存在
+        if scheduler.task_exists():
+            logger.warning(f"任务计划已存在: {scheduler.task_name}")
+            logger.info("如需重新创建，请先删除现有任务")
+            return
 
-    except KeyboardInterrupt:
-        logger.info("收到停止信号...")
-        scheduler.stop()
-        logger.info("定时任务服务已停止")
+        # 创建任务计划
+        if scheduler.create_task():
+            logger.info("任务计划创建成功！")
+            logger.info("备份任务将在指定时间自动执行")
+        else:
+            logger.error("任务计划创建失败")
+            sys.exit(1)
+
+    except RuntimeError as e:
+        logger.error(str(e))
+        sys.exit(1)
+    except Exception as e:
+        logger.error(f"发生错误: {str(e)}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":
     main()
-
