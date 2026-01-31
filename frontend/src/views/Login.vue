@@ -168,11 +168,7 @@ const onSubmit = async () => {
     }, 300)
   } catch (e) {
     // 错误提示已在拦截器内处理
-    // 登录失败后清除密码字段
-    form.value.password = ''
-    if (formRef.value) {
-      formRef.value.validateField('password')
-    }
+    // 登录失败后不清空密码，方便用户重新输入或修改
   } finally {
     loading.value = false
   }
