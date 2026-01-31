@@ -55,12 +55,22 @@ def restore_mail(current_user=None):
     from app.services.restore_service import RestoreService
     
     cfg = current_app.config
+    
+    # 检查是否使用数据库模式
+    from pathlib import Path
+    project_root = Path(__file__).parent.parent.parent.parent
+    maddy_db_path = project_root / "maddy_data" / "mail.db"
+    maddy_messages_dir = project_root / "maddy_data" / "messages"
+    use_db_mode = maddy_db_path.exists() and maddy_messages_dir.exists()
+    
     restore_service = RestoreService(
         host=cfg.get("MADDY_HOST"),
         port=cfg.get("MADDY_PORT"),
         user=cfg.get("MADDY_USER"),
         password=cfg.get("MADDY_PASSWORD"),
-        use_ssl=cfg.get("MADDY_USE_SSL", True)
+        use_ssl=cfg.get("MADDY_USE_SSL", True),
+        maddy_db_path=str(maddy_db_path) if use_db_mode else None,
+        maddy_messages_dir=str(maddy_messages_dir) if use_db_mode else None,
     )
     
     restore_user = current_user.get("username") if current_user else 'admin'

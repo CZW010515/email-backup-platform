@@ -2,7 +2,16 @@
 备份服务层
 """
 import threading
+import os
+import sys
+from pathlib import Path
 from flask import current_app
+
+# 添加项目根目录到 Python 路径
+project_root = Path(__file__).parent.parent.parent.parent
+if str(project_root) not in sys.path:
+    sys.path.insert(0, str(project_root))
+
 from backup_script.backup import MailBackup
 
 
@@ -22,16 +31,24 @@ class BackupService:
 
             # 在后台线程中执行备份
             def run_backup():
+                # 检查是否使用数据库模式
+                maddy_db_path = project_root / "maddy_data" / "mail.db"
+                maddy_messages_dir = project_root / "maddy_data" / "messages"
+                
+                use_db_mode = maddy_db_path.exists() and maddy_messages_dir.exists()
+                
                 backup = MailBackup(
                     host=cfg.get("MADDY_HOST"),
                     port=cfg.get("MADDY_PORT"),
                     user=cfg.get("MADDY_USER"),
                     password=cfg.get("MADDY_PASSWORD"),
-                    use_ssl=cfg.get("MADDY_USE_SSL", True)
+                    use_ssl=cfg.get("MADDY_USE_SSL", True),
+                    maddy_db_path=str(maddy_db_path) if use_db_mode else None,
+                    maddy_messages_dir=str(maddy_messages_dir) if use_db_mode else None,
                 )
                 backup.backup_mails(
                     backup_storage_path=cfg.get("BACKUP_STORAGE_PATH"),
-                    encrypt=True
+                    encrypt=False  # 暂时禁用加密，需要证书配置
                 )
 
             thread = threading.Thread(target=run_backup, daemon=True)

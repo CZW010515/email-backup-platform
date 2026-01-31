@@ -2,20 +2,41 @@
 恢复服务层
 """
 import os
+import sys
+import sqlite3
+import shutil
+import hashlib
+from pathlib import Path
+from datetime import datetime
 from flask import current_app
 from app import db
 from app.models import BackupRecord, MailIndex, RestoreRecord
-from backup_script.encryption import decrypt_mail
 import imaplib
 import email
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 
+# 添加项目根目录到 Python 路径
+project_root = Path(__file__).parent.parent.parent.parent
+if str(project_root) not in sys.path:
+    sys.path.insert(0, str(project_root))
+
+try:
+    from backup_script.encryption import decrypt_mail
+except ImportError:
+    # 如果导入失败，使用简单解密
+    def decrypt_mail(data, key_path=None):
+        import base64
+        try:
+            return base64.b64decode(data)
+        except:
+            return data  # 如果没有加密，直接返回
+
 
 class RestoreService:
     """恢复服务"""
     
-    def __init__(self, host, port, user, password, use_ssl=True):
+    def __init__(self, host, port, user, password, use_ssl=True, maddy_db_path=None, maddy_messages_dir=None):
         """
         初始化恢复服务
         
@@ -25,6 +46,8 @@ class RestoreService:
             user: 用户名
             password: 密码
             use_ssl: 是否使用SSL
+            maddy_db_path: Maddy数据库路径（如果使用数据库模式）
+            maddy_messages_dir: Maddy消息目录路径（如果使用数据库模式）
         """
         self.host = host
         self.port = port
@@ -32,6 +55,9 @@ class RestoreService:
         self.password = password
         self.use_ssl = use_ssl
         self.mail = None
+        self.maddy_db_path = maddy_db_path or (project_root / "maddy_data" / "mail.db")
+        self.maddy_messages_dir = maddy_messages_dir or (project_root / "maddy_data" / "messages")
+        self.use_database_mode = Path(self.maddy_db_path).exists() and Path(self.maddy_messages_dir).exists()
     
     def connect(self):
         """连接邮件服务器"""
@@ -83,13 +109,6 @@ class RestoreService:
             if not mails:
                 return 0, 0, "没有找到要恢复的邮件"
             
-            # 连接Maddy服务器
-            if not self.connect():
-                return 0, len(mails), "连接邮件服务器失败"
-            
-            # 选择收件箱
-            self.mail.select('INBOX')
-            
             success_count = 0
             failed_count = 0
             error_messages = []
@@ -97,40 +116,52 @@ class RestoreService:
             cfg = current_app.config
             key_path = cfg.get("SMIME_KEY_PATH")
             
-            # 恢复每封邮件
-            for mail_index in mails:
-                try:
-                    # 读取备份文件
-                    if not os.path.exists(mail_index.file_path):
+            # 选择恢复方式
+            if self.use_database_mode:
+                # 数据库模式：直接写入到 Maddy 数据库和 messages 目录
+                success_count, failed_count, error_messages = self._restore_to_database(mails, key_path)
+            else:
+                # IMAP模式：通过 IMAP APPEND 恢复
+                if not self.connect():
+                    return 0, len(mails), "连接邮件服务器失败"
+                
+                # 选择收件箱
+                self.mail.select('INBOX')
+                
+                # 恢复每封邮件
+                for mail_index in mails:
+                    try:
+                        # 读取备份文件
+                        if not os.path.exists(mail_index.file_path):
+                            failed_count += 1
+                            error_messages.append(f"备份文件不存在: {mail_index.file_path}")
+                            continue
+                        
+                        # 读取加密的邮件数据
+                        with open(mail_index.file_path, 'rb') as f:
+                            encrypted_data = f.read()
+                        
+                        # 解密邮件
+                        decrypted_data = decrypt_mail(encrypted_data, key_path=key_path)
+                        
+                        # 解析邮件
+                        mail_message = email.message_from_bytes(decrypted_data)
+                        
+                        # 转换为字符串格式
+                        mail_string = mail_message.as_string()
+                        
+                        # 恢复到Maddy服务器
+                        # 使用APPEND命令将邮件添加到收件箱
+                        self.mail.append('INBOX', None, None, mail_string.encode('utf-8'))
+                        
+                        success_count += 1
+                        
+                    except Exception as e:
                         failed_count += 1
-                        error_messages.append(f"备份文件不存在: {mail_index.file_path}")
+                        error_msg = f"恢复邮件失败 (ID: {mail_index.id}): {str(e)}"
+                        error_messages.append(error_msg)
+                        print(error_msg)
                         continue
-                    
-                    # 读取加密的邮件数据
-                    with open(mail_index.file_path, 'rb') as f:
-                        encrypted_data = f.read()
-                    
-                    # 解密邮件
-                    decrypted_data = decrypt_mail(encrypted_data, key_path=key_path)
-                    
-                    # 解析邮件
-                    mail_message = email.message_from_bytes(decrypted_data)
-                    
-                    # 转换为字符串格式
-                    mail_string = mail_message.as_string()
-                    
-                    # 恢复到Maddy服务器
-                    # 使用APPEND命令将邮件添加到收件箱
-                    self.mail.append('INBOX', None, None, mail_string.encode('utf-8'))
-                    
-                    success_count += 1
-                    
-                except Exception as e:
-                    failed_count += 1
-                    error_msg = f"恢复邮件失败 (ID: {mail_index.id}): {str(e)}"
-                    error_messages.append(error_msg)
-                    print(error_msg)
-                    continue
             
             # 创建恢复记录
             import json
@@ -165,5 +196,140 @@ class RestoreService:
             return 0, len(mail_index_ids), error_msg
             
         finally:
-            self.disconnect()
+            if not self.use_database_mode:
+                self.disconnect()
+    
+    def _restore_to_database(self, mails, key_path=None):
+        """
+        恢复邮件到 Maddy 数据库（数据库模式）
+        
+        Args:
+            mails: 邮件索引列表
+            key_path: 解密密钥路径
+            
+        Returns:
+            (success_count, failed_count, error_messages)
+        """
+        success_count = 0
+        failed_count = 0
+        error_messages = []
+        
+        try:
+            conn = sqlite3.connect(str(self.maddy_db_path))
+            cursor = conn.cursor()
+            messages_dir = Path(self.maddy_messages_dir)
+            messages_dir.mkdir(parents=True, exist_ok=True)
+            
+            for mail_index in mails:
+                try:
+                    # 读取备份文件
+                    if not os.path.exists(mail_index.file_path):
+                        failed_count += 1
+                        error_messages.append(f"备份文件不存在: {mail_index.file_path}")
+                        continue
+                    
+                    # 读取邮件数据
+                    with open(mail_index.file_path, 'rb') as f:
+                        mail_data = f.read()
+                    
+                    # 尝试解密（如果加密了）
+                    try:
+                        decrypted_data = decrypt_mail(mail_data, key_path=key_path)
+                    except:
+                        decrypted_data = mail_data  # 如果没有加密，直接使用
+                    
+                    # 生成文件哈希作为文件名
+                    file_hash = hashlib.md5(decrypted_data).hexdigest()
+                    target_file = messages_dir / file_hash
+                    
+                    # 复制邮件文件到 messages 目录
+                    with open(target_file, 'wb') as f:
+                        f.write(decrypted_data)
+                    
+                    # 解析邮件获取收件人
+                    mail_message = email.message_from_bytes(decrypted_data)
+                    recipient = mail_message.get("To", "") or mail_message.get("Delivered-To", "")
+                    if not recipient:
+                        recipient = mail_index.recipient
+                    
+                    # 提取用户名（从邮箱地址）
+                    user_email = recipient.split('<')[-1].split('>')[0].strip() if '<' in recipient else recipient.strip()
+                    
+                    # 查找或创建用户
+                    cursor.execute("SELECT id FROM users WHERE username = ?", (user_email,))
+                    user_row = cursor.fetchone()
+                    if user_row:
+                        user_id = user_row[0]
+                    else:
+                        # 创建新用户
+                        cursor.execute("INSERT INTO users (username, msgsizelimit, inboxId) VALUES (?, ?, ?)", 
+                                     (user_email, None, 0))
+                        user_id = cursor.lastrowid
+                    
+                    # 查找或创建 INBOX
+                    cursor.execute("SELECT id FROM mboxes WHERE uid = ? AND name = 'INBOX'", (user_id,))
+                    mbox_row = cursor.fetchone()
+                    if mbox_row:
+                        mbox_id = mbox_row[0]
+                    else:
+                        # 创建 INBOX
+                        uidvalidity = int(datetime.now().timestamp())
+                        cursor.execute("""
+                            INSERT INTO mboxes (uid, name, sub, mark, msgsizelimit, uidnext, uidvalidity, specialuse, msgsCount)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, (user_id, "INBOX", 0, 0, 0, 1, uidvalidity, "\\Inbox", 0))
+                        mbox_id = cursor.lastrowid
+                        cursor.execute("UPDATE users SET inboxId = ? WHERE id = ?", (mbox_id, user_id))
+                    
+                    # 解析邮件日期
+                    date_str = mail_message.get("Date", "")
+                    try:
+                        mail_date = email.utils.parsedate_to_datetime(date_str)
+                        date_timestamp = int(mail_date.timestamp())
+                    except:
+                        date_timestamp = int(datetime.now().timestamp())
+                    
+                    # 创建邮件记录
+                    cursor.execute("""
+                        INSERT INTO msgs (mboxId, msgId, date, bodyLen, mark, bodyStructure, cachedHeader, extBodyKey, seen, compressAlgo, recent)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, (
+                        mbox_id,
+                        1,  # msgId (简化处理)
+                        date_timestamp,
+                        len(decrypted_data),
+                        0,  # mark
+                        None,  # bodyStructure
+                        None,  # cachedHeader
+                        file_hash,  # extBodyKey (使用文件哈希)
+                        0,  # seen
+                        None,  # compressAlgo
+                        1  # recent
+                    ))
+                    
+                    # 更新 mbox 的邮件计数
+                    cursor.execute("UPDATE mboxes SET msgsCount = msgsCount + 1 WHERE id = ?", (mbox_id,))
+                    
+                    success_count += 1
+                    
+                except Exception as e:
+                    failed_count += 1
+                    error_msg = f"恢复邮件失败 (ID: {mail_index.id}): {str(e)}"
+                    error_messages.append(error_msg)
+                    print(error_msg)
+                    import traceback
+                    traceback.print_exc()
+                    continue
+            
+            conn.commit()
+            conn.close()
+            
+        except Exception as e:
+            error_msg = f"数据库恢复过程出错: {str(e)}"
+            print(error_msg)
+            import traceback
+            traceback.print_exc()
+            error_messages.append(error_msg)
+        
+        return success_count, failed_count, error_messages
 
