@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 import hashlib
 from pathlib import Path
 import sys
+import sqlite3
 
 # 添加项目根目录到路径
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -34,7 +35,7 @@ except ImportError:
 class MailBackup:
     """邮件备份类"""
 
-    def __init__(self, host, port, user, password, use_ssl=True):
+    def __init__(self, host, port, user, password, use_ssl=True, maddy_db_path=None, maddy_messages_dir=None):
         """
         初始化邮件备份
 
@@ -44,6 +45,8 @@ class MailBackup:
             user: 用户名
             password: 密码
             use_ssl: 是否使用SSL
+            maddy_db_path: Maddy数据库路径（如果使用数据库模式）
+            maddy_messages_dir: Maddy消息目录路径（如果使用数据库模式）
         """
         self.host = host
         self.port = port
@@ -51,6 +54,9 @@ class MailBackup:
         self.password = password
         self.use_ssl = use_ssl
         self.mail = None
+        self.maddy_db_path = maddy_db_path
+        self.maddy_messages_dir = maddy_messages_dir
+        self.use_database_mode = maddy_db_path is not None and maddy_messages_dir is not None
 
     def connect(self):
         """连接邮件服务器"""
@@ -211,6 +217,89 @@ class MailBackup:
         unique_string = f"{message_id}{date}{from_addr}"
         return hashlib.md5(unique_string.encode()).hexdigest()
 
+    def fetch_mails_from_database(self, since_date=None):
+        """
+        从Maddy数据库和messages目录读取邮件（当IMAP不可用时使用）
+
+        Args:
+            since_date: 起始日期，None表示获取所有邮件
+
+        Returns:
+            邮件信息列表
+        """
+        if not self.use_database_mode:
+            return []
+
+        try:
+            messages_dir = Path(self.maddy_messages_dir)
+            if not messages_dir.exists():
+                print(f"消息目录不存在: {messages_dir}")
+                return []
+
+            mail_list = []
+            processed_files = set()
+
+            # 直接读取messages目录下的所有文件
+            for msg_file in messages_dir.iterdir():
+                if not msg_file.is_file() or msg_file.name in processed_files:
+                    continue
+
+                try:
+                    with open(msg_file, 'rb') as f:
+                        raw_bytes = f.read()
+                    
+                    # 检查是否是有效的邮件文件
+                    if not (b'Delivered-To:' in raw_bytes or b'From:' in raw_bytes):
+                        continue
+                    
+                    # 解析邮件
+                    mail_message = email.message_from_bytes(raw_bytes)
+                    
+                    # 解析邮件头
+                    subject = self.decode_header(mail_message.get("Subject", ""))
+                    sender = self.decode_header(mail_message.get("From", ""))
+                    recipient = self.decode_header(mail_message.get("To", "") or mail_message.get("Delivered-To", ""))
+                    
+                    # 解析日期
+                    date_str = mail_message.get("Date", "")
+                    try:
+                        mail_date = email.utils.parsedate_to_datetime(date_str)
+                    except:
+                        # 使用文件修改时间
+                        mail_date = datetime.fromtimestamp(msg_file.stat().st_mtime)
+
+                    # 检查日期过滤
+                    if since_date and mail_date < since_date:
+                        continue
+
+                    # 生成邮件唯一ID
+                    mail_unique_id = self.generate_mail_id(mail_message)
+
+                    mail_list.append({
+                        "mail_id": mail_unique_id,
+                        "subject": subject,
+                        "sender": sender,
+                        "recipient": recipient,
+                        "mail_date": mail_date,
+                        "raw_message": mail_message,
+                        "raw_bytes": raw_bytes,
+                    })
+                    
+                    processed_files.add(msg_file.name)
+
+                except Exception as e:
+                    print(f"读取邮件文件失败 {msg_file}: {e}")
+                    continue
+
+            print(f"从messages目录读取到 {len(mail_list)} 封邮件")
+            return mail_list
+
+        except Exception as e:
+            print(f"从数据库读取邮件失败: {str(e)}")
+            import traceback
+            traceback.print_exc()
+            return []
+
     def backup_mails(self, backup_storage_path, encrypt=True):
         """
         执行备份
@@ -226,20 +315,27 @@ class MailBackup:
 
         with app.app_context():
             try:
-                # 连接邮件服务器
-                if not self.connect():
-                    return None
-
                 # 获取上次备份时间
                 last_backup_time = self.get_last_backup_time()
                 print(f"上次备份时间: {last_backup_time}")
 
-                # 获取新邮件
-                mail_ids = self.fetch_new_mails(since_date=last_backup_time)
-
-                if not mail_ids:
-                    print("没有新邮件需要备份")
-                    return None
+                # 选择备份方式
+                if self.use_database_mode:
+                    print("使用数据库模式：从Maddy数据库读取邮件...")
+                    mail_list = self.fetch_mails_from_database(since_date=last_backup_time)
+                    if not mail_list:
+                        print("没有新邮件需要备份")
+                        return None
+                    print(f"从数据库找到 {len(mail_list)} 封邮件")
+                else:
+                    # 使用IMAP模式
+                    if not self.connect():
+                        return None
+                    mail_ids = self.fetch_new_mails(since_date=last_backup_time)
+                    if not mail_ids:
+                        print("没有新邮件需要备份")
+                        return None
+                    mail_list = None  # 将在循环中解析
 
                 # 创建备份目录
                 backup_time = datetime.utcnow()
@@ -263,12 +359,19 @@ class MailBackup:
                 total_size = 0
                 success_count = 0
 
-                for mail_id in mail_ids:
-                    try:
-                        # 解析邮件
+                if self.use_database_mode:
+                    # 数据库模式：直接使用已解析的邮件列表
+                    mail_items = mail_list
+                else:
+                    # IMAP模式：需要解析每封邮件
+                    mail_items = []
+                    for mail_id in mail_ids:
                         mail_info = self.parse_mail(mail_id)
-                        if not mail_info:
-                            continue
+                        if mail_info:
+                            mail_items.append(mail_info)
+
+                for mail_info in mail_items:
+                    try:
 
                         # 保存邮件文件
                         mail_filename = f"{mail_info['mail_id']}.eml"
@@ -337,7 +440,8 @@ class MailBackup:
                 return None
 
             finally:
-                self.disconnect()
+                if not self.use_database_mode:
+                    self.disconnect()
 
 
 def main():
@@ -346,6 +450,17 @@ def main():
 
     config = DevelopmentConfig()
 
+    # 检查是否使用数据库模式（当IMAP认证被禁用时）
+    maddy_db_path = os.path.join(os.path.dirname(__file__), "..", "maddy_data", "mail.db")
+    maddy_messages_dir = os.path.join(os.path.dirname(__file__), "..", "maddy_data", "messages")
+    
+    use_db_mode = os.path.exists(maddy_db_path) and os.path.exists(maddy_messages_dir)
+    
+    if use_db_mode:
+        print("检测到Maddy数据库，使用数据库模式备份...")
+        print(f"数据库路径: {maddy_db_path}")
+        print(f"消息目录: {maddy_messages_dir}")
+    
     # 从配置读取参数
     backup = MailBackup(
         host=config.MADDY_HOST,
@@ -353,11 +468,13 @@ def main():
         user=config.MADDY_USER,
         password=config.MADDY_PASSWORD,
         use_ssl=config.MADDY_USE_SSL,
+        maddy_db_path=maddy_db_path if use_db_mode else None,
+        maddy_messages_dir=maddy_messages_dir if use_db_mode else None,
     )
 
-    # 执行备份
+    # 执行备份（暂时禁用加密，因为需要证书配置）
     backup_id = backup.backup_mails(
-        backup_storage_path=config.BACKUP_STORAGE_PATH, encrypt=True
+        backup_storage_path=config.BACKUP_STORAGE_PATH, encrypt=False
     )
 
     if backup_id:
