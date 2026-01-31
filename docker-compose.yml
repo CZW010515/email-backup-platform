@@ -9,9 +9,9 @@ services:
       - "993:993"
     volumes:
       - ./maddy_data:/data
-      - ./maddy_config:/etc/maddy:ro
     environment:
       - MADDY_HOSTNAME=localhost
-    command: maddy -config /etc/maddy/maddy.conf run
+      - MADDY_DOMAIN=localhost
+    # Maddy will automatically use /data/maddy.conf
     restart: unless-stopped
 
