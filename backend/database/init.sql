@@ -65,9 +65,10 @@ CREATE TABLE IF NOT EXISTS users (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户表';
 
 -- 插入默认管理员用户（密码: admin123，实际使用时需要修改）
--- 密码哈希使用 bcrypt，这里只是示例，实际应该通过应用生成
+-- 密码哈希使用 SHA256（与 init_db.py 保持一致）
+-- admin123 的 SHA256 哈希: 240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9
 INSERT INTO users (username, password_hash, role) 
-VALUES ('admin', '$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewY5GyYqJqJqJqJq', 'admin')
+VALUES ('admin', '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9', 'admin')
 ON DUPLICATE KEY UPDATE username=username;
 
 
