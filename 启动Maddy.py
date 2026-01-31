@@ -174,11 +174,11 @@ imap tcp://0.0.0.0:143 {
     
     users = ["test@localhost", "user1@localhost", "user2@localhost", "user3@localhost"]
     password = "test123"
+    success_count = 0
     
     # Import database manipulation
     try:
         import sqlite3
-        from pathlib import Path
         import time as time_module
         
         db_path = Path("maddy_data/mail.db")
@@ -248,6 +248,7 @@ imap tcp://0.0.0.0:143 {
                 passwd_file.write_text(existing_content + "".join(passwd_entries), encoding='utf-8')
                 print(f"OK: Passwd file updated with {len(passwd_entries)} new users")
             
+            success_count = len(users)
             print(f"OK: All {len(users)} users created/verified")
     except ImportError:
         print("WARNING: sqlite3 not available, using fallback method")
@@ -266,16 +267,22 @@ imap tcp://0.0.0.0:143 {
                     if f"{user}:" not in existing_content:
                         passwd_file.write_text(existing_content + passwd_entry, encoding='utf-8')
                         print(f"  OK: {user} created (password hash written)")
+                        success_count += 1
                 except Exception as e:
                     print(f"  ERROR: {e}")
+            else:
+                success_count += 1
             print()
+    except Exception as e:
+        print(f"ERROR: Failed to create users: {e}")
+        success_count = 0
     
     print()
     print("=" * 50)
     print("Setup Complete!")
     print("=" * 50)
     print()
-    print(f"Test users created: {success_count}")
+    print(f"Test users created: {success_count}/{len(users)}")
     print(f"Users: {', '.join(users)}")
     print(f"Password: {password}")
     print()
