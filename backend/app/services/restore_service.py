@@ -119,7 +119,9 @@ class RestoreService:
             # 选择恢复方式
             if self.use_database_mode:
                 # 数据库模式：直接写入到 Maddy 数据库和 messages 目录
-                success_count, failed_count, error_messages = self._restore_to_database(mails, key_path)
+                success_count, failed_count, error_messages_list = self._restore_to_database(mails, key_path)
+                # 将错误消息列表转换为字符串
+                error_messages = error_messages_list if error_messages_list else []
             else:
                 # IMAP模式：通过 IMAP APPEND 恢复
                 if not self.connect():
@@ -165,17 +167,18 @@ class RestoreService:
             
             # 创建恢复记录
             import json
+            error_message_str = '\n'.join(error_messages) if error_messages else None
             restore_record = RestoreRecord(
                 backup_record_id=backup_record_id,
                 mail_ids=json.dumps(mail_index_ids),
                 restore_user=restore_user,
-                status='success' if failed_count == 0 else 'partial',
-                error_message='\n'.join(error_messages) if error_messages else None
+                status='success' if failed_count == 0 else ('partial' if success_count > 0 else 'failed'),
+                error_message=error_message_str
             )
             db.session.add(restore_record)
             db.session.commit()
             
-            return success_count, failed_count, None
+            return success_count, failed_count, error_message_str
             
         except Exception as e:
             error_msg = f"恢复过程出错: {str(e)}"
@@ -250,10 +253,24 @@ class RestoreService:
                     mail_message = email.message_from_bytes(decrypted_data)
                     recipient = mail_message.get("To", "") or mail_message.get("Delivered-To", "")
                     if not recipient:
+                        # 使用备份记录中的收件人
                         recipient = mail_index.recipient
                     
+                    if not recipient:
+                        failed_count += 1
+                        error_messages.append(f"无法确定收件人 (ID: {mail_index.id})")
+                        continue
+                    
                     # 提取用户名（从邮箱地址）
-                    user_email = recipient.split('<')[-1].split('>')[0].strip() if '<' in recipient else recipient.strip()
+                    if '<' in recipient:
+                        user_email = recipient.split('<')[-1].split('>')[0].strip()
+                    else:
+                        user_email = recipient.strip()
+                    
+                    if not user_email:
+                        failed_count += 1
+                        error_messages.append(f"无法解析收件人邮箱 (ID: {mail_index.id}, Recipient: {recipient})")
+                        continue
                     
                     # 查找或创建用户
                     cursor.execute("SELECT id FROM users WHERE username = ?", (user_email,))
@@ -289,18 +306,57 @@ class RestoreService:
                     except:
                         date_timestamp = int(datetime.now().timestamp())
                     
+                    # 生成 bodyStructure（Maddy 需要的格式）
+                    # 解析邮件的 Content-Type
+                    import json
+                    content_type = mail_message.get("Content-Type", "text/plain")
+                    if "multipart" in content_type.lower():
+                        # 多部分邮件
+                        boundary = ""
+                        if "boundary=" in content_type:
+                            boundary = content_type.split("boundary=")[1].strip().strip('"')
+                        body_structure = json.dumps({
+                            "MIMEType": "multipart",
+                            "MIMESubType": "mixed" if "mixed" in content_type else "alternative",
+                            "Params": {"boundary": boundary} if boundary else {}
+                        })
+                    else:
+                        # 单部分邮件
+                        parts = content_type.split("/")
+                        mime_type = parts[0] if len(parts) > 0 else "text"
+                        mime_subtype = parts[1] if len(parts) > 1 else "plain"
+                        body_structure = json.dumps({
+                            "MIMEType": mime_type,
+                            "MIMESubType": mime_subtype,
+                            "Params": {}
+                        })
+                    
+                    # 生成 cachedHeader（提取关键邮件头）
+                    cached_header_dict = {}
+                    for header_name in ["Content-Type", "To", "From", "Subject", "Date", "Message-ID"]:
+                        header_value = mail_message.get(header_name, "")
+                        if header_value:
+                            cached_header_dict[header_name] = [header_value]
+                    
+                    cached_header = json.dumps(cached_header_dict)
+                    
+                    # 获取该 mbox 中最大的 msgId，然后递增（确保唯一性）
+                    cursor.execute("SELECT MAX(msgId) FROM msgs WHERE mboxId = ?", (mbox_id,))
+                    max_msg_id_row = cursor.fetchone()
+                    next_msg_id = (max_msg_id_row[0] + 1) if max_msg_id_row[0] is not None else 1
+                    
                     # 创建邮件记录
                     cursor.execute("""
                         INSERT INTO msgs (mboxId, msgId, date, bodyLen, mark, bodyStructure, cachedHeader, extBodyKey, seen, compressAlgo, recent)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, (
                         mbox_id,
-                        1,  # msgId (简化处理)
+                        next_msg_id,  # msgId (递增，确保唯一)
                         date_timestamp,
                         len(decrypted_data),
                         0,  # mark
-                        None,  # bodyStructure
-                        None,  # cachedHeader
+                        body_structure,  # bodyStructure (不能为 NULL)
+                        cached_header,  # cachedHeader
                         file_hash,  # extBodyKey (使用文件哈希)
                         0,  # seen
                         None,  # compressAlgo
