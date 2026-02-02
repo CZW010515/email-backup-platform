@@ -57,10 +57,14 @@
         </div>
 
         <!-- 图表区域 -->
-        <div class="charts-row wide">
+        <div class="charts-row two-cols">
           <el-card shadow="never" class="chart-card">
             <template #header>备份趋势（近 30 天）</template>
             <div ref="backupTrendRef" class="chart"></div>
+          </el-card>
+          <el-card shadow="never" class="chart-card">
+            <template #header>恢复趋势（近 30 天）</template>
+            <div ref="restoreTrendRef" class="chart"></div>
           </el-card>
         </div>
         <div class="charts-row two-cols">
@@ -99,12 +103,14 @@ const loading = ref(true)
 const stats = ref({ backup: null, restore: null })
 
 const backupTrendRef = ref(null)
+const restoreTrendRef = ref(null)
 const backupStatusRef = ref(null)
 const restoreStatusRef = ref(null)
 const encryptionRef = ref(null)
 const sizeTrendRef = ref(null)
 
 let chartBackupTrend = null
+let chartRestoreTrend = null
 let chartBackupStatus = null
 let chartRestoreStatus = null
 let chartEncryption = null
@@ -135,6 +141,35 @@ const initCharts = () => {
         { name: '备份次数', type: 'bar', data: counts, itemStyle: { color: '#60a5fa' } },
         { name: '邮件数量', type: 'line', yAxisIndex: 1, data: mailCounts, itemStyle: { color: '#34d399' } }
       ]
+    })
+  }
+
+  // 恢复趋势（近30天）：柱状图 恢复次数 + 折线 邮件数量
+  if (restoreTrendRef.value && r) {
+    if (chartRestoreTrend) chartRestoreTrend.dispose()
+    chartRestoreTrend = echarts.init(restoreTrendRef.value)
+    const dates = (r.by_date || []).map((d) => d.date.slice(5))
+    const counts = (r.by_date || []).map((d) => d.count)
+    const mailCounts = (r.by_date || []).map((d) => d.mail_count ?? 0)
+    chartRestoreTrend.setOption({
+      tooltip: { trigger: 'axis' },
+      legend: { data: ['恢复次数', '邮件数量'], bottom: 0 },
+      grid: { left: '3%', right: '4%', bottom: '15%', top: 10, containLabel: true },
+      xAxis: { type: 'category', data: dates, axisLabel: { rotate: 30 } },
+      yAxis: [
+        { type: 'value', name: '恢复次数' },
+        { type: 'value', name: '邮件数量' }
+      ],
+      series: [
+        { name: '恢复次数', type: 'bar', data: counts, itemStyle: { color: '#fbbf24' } },
+        { name: '邮件数量', type: 'line', yAxisIndex: 1, data: mailCounts, itemStyle: { color: '#34d399' } }
+      ]
+    })
+  } else if (restoreTrendRef.value) {
+    if (chartRestoreTrend) chartRestoreTrend.dispose()
+    chartRestoreTrend = echarts.init(restoreTrendRef.value)
+    chartRestoreTrend.setOption({
+      title: { text: '暂无数据', left: 'center', top: 'center', textStyle: { color: '#9ca3af', fontSize: 14 } }
     })
   }
 
@@ -237,6 +272,7 @@ const loadStats = async () => {
 
 const handleResize = () => {
   chartBackupTrend?.resize()
+  chartRestoreTrend?.resize()
   chartBackupStatus?.resize()
   chartRestoreStatus?.resize()
   chartEncryption?.resize()
@@ -251,6 +287,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)
   chartBackupTrend?.dispose()
+  chartRestoreTrend?.dispose()
   chartBackupStatus?.dispose()
   chartRestoreStatus?.dispose()
   chartEncryption?.dispose()

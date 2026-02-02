@@ -1,6 +1,7 @@
 """
 仪表盘统计 API - 供首页图表使用
 """
+import json
 from flask import Blueprint, jsonify
 from app import db
 from app.models import BackupRecord, RestoreRecord
@@ -79,22 +80,24 @@ def get_dashboard_stats(current_user=None):
     restore_total = RestoreRecord.query.count()
     restore_success = RestoreRecord.query.filter(RestoreRecord.status == "success").count()
     restore_failed = RestoreRecord.query.filter(RestoreRecord.status == "failed").count()
-    restore_by_date_raw = (
-        db.session.query(
-            func.date(RestoreRecord.restore_time).label("dt"),
-            func.count(RestoreRecord.id).label("cnt"),
-        )
-        .filter(RestoreRecord.restore_time >= start)
-        .group_by(func.date(RestoreRecord.restore_time))
-        .order_by(func.date(RestoreRecord.restore_time))
-        .all()
-    )
-    restore_date_map = {r.dt.isoformat() if hasattr(r.dt, "isoformat") else str(r.dt): r.cnt for r in restore_by_date_raw}
+    restore_records = RestoreRecord.query.filter(RestoreRecord.restore_time >= start).all()
+    restore_date_map = {}
+    for r in restore_records:
+        key = r.restore_time.date().isoformat() if hasattr(r.restore_time, "date") else str(r.restore_time)[:10]
+        if key not in restore_date_map:
+            restore_date_map[key] = {"count": 0, "mail_count": 0}
+        restore_date_map[key]["count"] += 1
+        try:
+            ids = json.loads(r.mail_ids) if r.mail_ids else []
+            restore_date_map[key]["mail_count"] += len(ids)
+        except (TypeError, json.JSONDecodeError):
+            pass
     restore_by_date = []
     for i in range(days):
         d = (datetime.utcnow() - timedelta(days=days - 1 - i)).date()
         key = d.isoformat()
-        restore_by_date.append({"date": key, "count": restore_date_map.get(key, 0)})
+        row = restore_date_map.get(key, {"count": 0, "mail_count": 0})
+        restore_by_date.append({"date": key, "count": row["count"], "mail_count": row["mail_count"]})
 
     return jsonify({
         "code": 200,
