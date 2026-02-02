@@ -29,8 +29,9 @@ class Config:
     # Maddy邮件服务器配置
     MADDY_HOST = os.environ.get("MADDY_HOST") or "localhost"
     MADDY_PORT = int(os.environ.get("MADDY_PORT") or 143)
-    MADDY_USER = os.environ.get("MADDY_USER") or ""
-    MADDY_PASSWORD = os.environ.get("MADDY_PASSWORD") or ""
+    # 默认使用启动脚本创建的测试账户，便于本地演示备份/恢复
+    MADDY_USER = os.environ.get("MADDY_USER") or "test@localhost"
+    MADDY_PASSWORD = os.environ.get("MADDY_PASSWORD") or "test123"
     MADDY_USE_SSL = os.environ.get("MADDY_USE_SSL", "False").lower() == "true"
 
     # 备份配置

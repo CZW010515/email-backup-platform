@@ -56,7 +56,7 @@ def restore_mail(current_user=None):
     
     cfg = current_app.config
     
-    # 检查是否使用数据库模式
+    # 检查是否存在本地 maddy 数据库/消息目录（仅用于底层调试）
     from pathlib import Path
     project_root = Path(__file__).parent.parent.parent.parent
     maddy_db_path = project_root / "maddy_data" / "mail.db"
@@ -69,9 +69,13 @@ def restore_mail(current_user=None):
         user=cfg.get("MADDY_USER"),
         password=cfg.get("MADDY_PASSWORD"),
         use_ssl=cfg.get("MADDY_USE_SSL", True),
-        maddy_db_path=str(maddy_db_path) if use_db_mode else None,
-        maddy_messages_dir=str(maddy_messages_dir) if use_db_mode else None,
+        # 恢复场景优先走 IMAP APPEND，让客户端能直接看到恢复的邮件。
+        # 即便本地存在 mail.db/messages，也不再默认走“直接写 sqlite”模式。
+        maddy_db_path=None,
+        maddy_messages_dir=None,
     )
+    # 明确关闭数据库模式（强制使用 IMAP 模式恢复）
+    restore_service.use_database_mode = False
     
     restore_user = current_user.get("username") if current_user else 'admin'
     success_count, failed_count, error_message = restore_service.restore_mails(
