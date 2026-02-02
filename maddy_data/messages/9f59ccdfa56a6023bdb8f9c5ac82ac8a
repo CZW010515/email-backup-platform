@@ -1,0 +1,50 @@
+Delivered-To: user1@localhost
+Return-Path: <test@localhost>
+Received: from [127.0.0.1] ([172.17.0.1]) by localhost (envelope-sender
+ <test@localhost>) with ESMTP id 7185f6c7; Mon, 02 Feb 2026 08:51:32 +0000
+Content-Type: multipart/alternative;
+ boundary="------------Uzr7CwrjIVb1HQ2CRGog560D"
+Message-ID: <366959c8-ddae-4d84-9f21-d632c6583f03@localhost>
+Date: Mon, 2 Feb 2026 16:51:29 +0800
+MIME-Version: 1.0
+User-Agent: Mozilla Thunderbird
+Subject: =?UTF-8?B?UmU6IDHlj7fmtYvor5Xpgq7ku7Y=?=
+To: "user1@localhost" <user1@localhost>
+References: <c1696edb-b23e-475c-a188-4ae1739954c1@localhost>
+From: "test@localhost" <test@localhost>
+In-Reply-To: <c1696edb-b23e-475c-a188-4ae1739954c1@localhost>
+
+This is a multi-part message in MIME format.
+--------------Uzr7CwrjIVb1HQ2CRGog560D
+Content-Type: text/plain; charset=UTF-8; format=flowed
+Content-Transfer-Encoding: 8bit
+
+
+在 2026/2/2 16:50, user1@localhost 写道:
+建行卡活动时间卡号
+>
+> *1号测试邮件内容*
+>
+--------------Uzr7CwrjIVb1HQ2CRGog560D
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  </head>
+  <body>
+    <br>
+    <div class="moz-cite-prefix">在 2026/2/2 16:50, user1@localhost 写道:<br>
+    </div>
+    建行卡活动时间卡号
+    <blockquote type="cite"
+      cite="mid:c1696edb-b23e-475c-a188-4ae1739954c1@localhost">
+      <meta http-equiv="content-type" content="text/html; charset=UTF-8">
+      <p><b>1号测试邮件内容</b></p>
+    </blockquote>
+  </body>
+</html>
+
+--------------Uzr7CwrjIVb1HQ2CRGog560D--

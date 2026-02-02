@@ -124,14 +124,57 @@ imap tcp://0.0.0.0:143 tls://0.0.0.0:993 {
     print()
     
     # Step 5: Stop and remove old container
-    print("[Step 5/8] Cleaning up old container...")
+    print("[Step 5/9] Cleaning up old container...")
     run_command("docker stop maddy", check=False)
     run_command("docker rm maddy", check=False)
     print("OK: Old container removed")
     print()
     
+    # Step 5b: 修复 mail.db（容器已停止，可安全修改）
+    print("[Step 5b/9] Fixing Maddy database (if exists)...")
+    try:
+        import sqlite3
+        db_path = Path("maddy_data/mail.db")
+        if db_path.exists():
+            conn = sqlite3.connect(str(db_path))
+            cursor = conn.cursor()
+            # 修复 compressAlgo NULL
+            cursor.execute("UPDATE msgs SET compressAlgo = '' WHERE compressAlgo IS NULL")
+            c1 = cursor.rowcount
+            # 修复 uidnext，避免 UNIQUE constraint failed: msgs.mboxId, msgs.msgId
+            cursor.execute("""
+                UPDATE mboxes SET uidnext = (
+                    SELECT COALESCE(MAX(msgId), 0) + 1 FROM msgs WHERE mboxId = mboxes.id
+                )
+            """)
+            conn.commit()
+            conn.close()
+            if c1 > 0:
+                print(f"OK: Fixed {c1} compressAlgo, synced uidnext")
+            else:
+                print("OK: Database checked (uidnext synced)")
+        else:
+            print("OK: No existing db, skip")
+    except Exception as e:
+        print(f"WARNING: DB fix skipped: {e}")
+    print()
+    
+    # Step 5c: 强制刷新 passwd 文件（解决 bcrypt 认证失败）
+    print("[Step 5c/9] Updating passwd file with fresh hashes...")
+    users = ["test@localhost", "user1@localhost", "user2@localhost", "user3@localhost"]
+    password = "test123"
+    passwd_file = Path("maddy_data/passwd")
+    Path("maddy_data").mkdir(exist_ok=True)
+    passwd_lines = []
+    for user in users:
+        password_hash = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+        passwd_lines.append(f"{user}:bcrypt:{password_hash}\n")
+    passwd_file.write_text("".join(passwd_lines), encoding='utf-8')
+    print("OK: Passwd file updated (test123 for all test users)")
+    print()
+    
     # Step 6: Start Maddy container
-    print("[Step 6/8] Starting Maddy container...")
+    print("[Step 6/9] Starting Maddy container...")
     current_dir = os.getcwd()
     cmd = f'docker run -d --name maddy -p 25:25 -p 143:143 -p 993:993 -v "{current_dir}/maddy_data:/data" -e MADDY_HOSTNAME=localhost -e MADDY_DOMAIN=localhost foxcpp/maddy:latest'
     returncode, _, _ = run_command(cmd, check=False)
@@ -148,7 +191,7 @@ imap tcp://0.0.0.0:143 tls://0.0.0.0:993 {
     print()
     
     # Step 7: Wait for container to be ready
-    print("[Step 7/8] Waiting for container to initialize...")
+    print("[Step 7/9] Waiting for container to initialize...")
     print("Waiting 10 seconds...")
     time.sleep(10)
     print()
@@ -172,7 +215,7 @@ imap tcp://0.0.0.0:143 tls://0.0.0.0:993 {
         sys.exit(1)
     print()
     
-    # Step 8: Create test users (direct database manipulation)
+    # Step 8: Create test users in database (users + mboxes)
     print("[Step 8/9] Creating test users in database...")
     print("Waiting 3 seconds before creating users...")
     time.sleep(3)
@@ -247,6 +290,7 @@ imap tcp://0.0.0.0:143 tls://0.0.0.0:993 {
                     print(f"  INFO: User already in passwd file")
                 print()
             
+            # compressAlgo 和 uidnext 已在 Step 5b 修复（容器停止时）
             conn.commit()
             conn.close()
             

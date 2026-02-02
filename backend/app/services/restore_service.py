@@ -359,7 +359,7 @@ class RestoreService:
                         cached_header,  # cachedHeader
                         file_hash,  # extBodyKey (使用文件哈希)
                         0,  # seen
-                        None,  # compressAlgo
+                        '',  # compressAlgo（Maddy 要求 string，不能为 NULL）
                         1  # recent
                     ))
                     
