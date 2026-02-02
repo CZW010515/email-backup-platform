@@ -74,10 +74,6 @@
                   <el-icon><User /></el-icon>
                   <span>个人中心</span>
                 </el-dropdown-item>
-                <el-dropdown-item command="settings">
-                  <el-icon><Setting /></el-icon>
-                  <span>系统设置</span>
-                </el-dropdown-item>
                 <el-dropdown-item divided command="logout">
                   <el-icon><SwitchButton /></el-icon>
                   <span>退出登录</span>
@@ -145,9 +141,6 @@ const handleCommand = (command) => {
       break;
     case "profile":
       router.push("/profile");
-      break;
-    case "settings":
-      ElMessage.info("系统设置功能开发中");
       break;
   }
 };

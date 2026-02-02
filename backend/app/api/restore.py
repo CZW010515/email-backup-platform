@@ -105,12 +105,33 @@ def restore_mail(current_user=None):
 @restore_bp.route('/restore-records', methods=['GET'])
 @login_required
 def get_restore_records(current_user=None):
-    """获取恢复记录列表"""
-    # 获取查询参数
+    """获取恢复记录列表，支持按状态、开始/结束日期筛选"""
+    from datetime import datetime
+
     page = request.args.get('page', 1, type=int)
     per_page = request.args.get('per_page', 20, type=int)
-    
-    query = RestoreRecord.query.order_by(RestoreRecord.restore_time.desc())
+    status = request.args.get('status', type=str)
+    start_date = request.args.get('start_date', type=str)
+    end_date = request.args.get('end_date', type=str)
+
+    query = RestoreRecord.query
+
+    if status:
+        query = query.filter(RestoreRecord.status == status)
+    if start_date:
+        try:
+            start_date_obj = datetime.fromisoformat(start_date)
+            query = query.filter(RestoreRecord.restore_time >= start_date_obj)
+        except ValueError:
+            pass
+    if end_date:
+        try:
+            end_date_obj = datetime.fromisoformat(end_date)
+            query = query.filter(RestoreRecord.restore_time <= end_date_obj)
+        except ValueError:
+            pass
+
+    query = query.order_by(RestoreRecord.restore_time.desc())
     pagination = query.paginate(page=page, per_page=per_page, error_out=False)
     
     return jsonify({

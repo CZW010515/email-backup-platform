@@ -20,7 +20,7 @@
                 {{ user.role === 'admin' ? '管理员' : '普通用户' }}
               </el-tag>
             </el-descriptions-item>
-            <el-descriptions-item label="注册时间">{{ user.created_at || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="注册时间">{{ formatDateTime(user.created_at) }}</el-descriptions-item>
           </el-descriptions>
           <el-divider />
           <el-form
@@ -110,6 +110,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getCurrentUser, updateProfile, changePassword } from '@/api'
+import { formatDateTime } from '@/utils/format'
 
 const router = useRouter()
 const loading = ref(false)

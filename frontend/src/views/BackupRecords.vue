@@ -59,7 +59,7 @@
         :cell-style="{ 'text-align': 'center' }"
       >
         <el-table-column prop="id" label="ID" width="100" />
-        <el-table-column prop="backup_time" label="备份时间" width="250" />
+        <el-table-column prop="backup_time" label="备份时间" width="200" :formatter="(row, col, val) => formatDateTime(val)" />
         <el-table-column prop="mail_count" label="邮件数量" width="150" />
         <el-table-column
           prop="backup_size_mb"
@@ -121,6 +121,7 @@ import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { Plus } from "@element-plus/icons-vue";
 import { getBackupRecords, triggerBackup } from "@/api";
+import { formatDateTime } from "@/utils/format";
 
 const router = useRouter();
 

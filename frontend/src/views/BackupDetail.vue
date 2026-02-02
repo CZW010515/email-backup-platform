@@ -17,7 +17,7 @@
         <!-- 备份信息 -->
         <el-descriptions title="备份信息" :column="2" border>
           <el-descriptions-item label="备份ID">{{ detail.id }}</el-descriptions-item>
-          <el-descriptions-item label="备份时间">{{ detail.backup_time }}</el-descriptions-item>
+          <el-descriptions-item label="备份时间">{{ formatDateTime(detail.backup_time) }}</el-descriptions-item>
           <el-descriptions-item label="邮件数量">{{ detail.mail_count }}</el-descriptions-item>
           <el-descriptions-item label="备份大小">{{ detail.backup_size_mb }} MB</el-descriptions-item>
           <el-descriptions-item label="状态">
@@ -51,7 +51,7 @@
           <el-table-column prop="subject" label="主题" />
           <el-table-column prop="sender" label="发件人" width="200" />
           <el-table-column prop="recipient" label="收件人" width="200" />
-          <el-table-column prop="mail_date" label="邮件日期" width="180" />
+          <el-table-column prop="mail_date" label="邮件日期" width="180" :formatter="(row, col, val) => formatDateTime(val)" />
           <el-table-column prop="file_size_kb" label="大小(KB)" width="100" />
         </el-table>
 
@@ -75,6 +75,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import { getBackupDetail, getBackupMails, restoreMail } from '@/api'
+import { formatDateTime } from '@/utils/format'
 
 const route = useRoute()
 const router = useRouter()
