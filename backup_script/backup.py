@@ -6,7 +6,7 @@ import os
 import imaplib
 import email
 from email.header import decode_header
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import hashlib
 from pathlib import Path
 import sys
@@ -82,6 +82,21 @@ class MailBackup:
             except Exception:
                 pass
 
+    def _normalize_datetime_utc_naive(self, dt):
+        """
+        将 datetime 统一为 **UTC 的 naive datetime**，避免出现
+        “offset-naive and offset-aware datetimes” 比较错误，并确保可安全写入数据库（本项目模型为 naive DateTime）。
+        """
+        if dt is None:
+            return None
+        if not isinstance(dt, datetime):
+            return dt
+        # 如果是带时区的时间，转成 UTC 后去掉 tzinfo
+        if dt.tzinfo is not None:
+            return dt.astimezone(timezone.utc).replace(tzinfo=None)
+        # 本项目内（DB/backup_time）默认使用 UTC naive；naive 直接返回
+        return dt
+
     def get_last_backup_time(self):
         """获取上次备份时间"""
         app = create_app(DevelopmentConfig)
@@ -91,7 +106,7 @@ class MailBackup:
             ).first()
 
             if last_record:
-                return last_record.backup_time
+                return self._normalize_datetime_utc_naive(last_record.backup_time)
             else:
                 # 如果没有备份记录，返回7天前（首次备份）
                 return datetime.utcnow() - timedelta(days=7)
@@ -167,8 +182,11 @@ class MailBackup:
             # 解析日期
             try:
                 mail_date = email.utils.parsedate_to_datetime(date_str)
+                if mail_date is None:
+                    raise ValueError("empty Date header")
             except (ValueError, TypeError, AttributeError):
                 mail_date = datetime.utcnow()
+            mail_date = self._normalize_datetime_utc_naive(mail_date)
 
             # 生成邮件唯一ID
             mail_unique_id = self.generate_mail_id(mail_message)
@@ -231,6 +249,7 @@ class MailBackup:
             return []
 
         try:
+            since_date = self._normalize_datetime_utc_naive(since_date) if since_date else None
             messages_dir = Path(self.maddy_messages_dir)
             if not messages_dir.exists():
                 print(f"消息目录不存在: {messages_dir}")
@@ -264,9 +283,12 @@ class MailBackup:
                     date_str = mail_message.get("Date", "")
                     try:
                         mail_date = email.utils.parsedate_to_datetime(date_str)
+                        if mail_date is None:
+                            raise ValueError("empty Date header")
                     except:
                         # 使用文件修改时间
-                        mail_date = datetime.fromtimestamp(msg_file.stat().st_mtime)
+                        mail_date = datetime.utcfromtimestamp(msg_file.stat().st_mtime)
+                    mail_date = self._normalize_datetime_utc_naive(mail_date)
 
                     # 检查日期过滤
                     if since_date and mail_date < since_date:
@@ -358,6 +380,10 @@ class MailBackup:
                 # 备份每封邮件
                 total_size = 0
                 success_count = 0
+                error_messages = []
+                config = DevelopmentConfig()
+                cert_path = getattr(config, "SMIME_CERT_PATH", None)
+                actual_encrypt = encrypt and cert_path and os.path.exists(cert_path)
 
                 if self.use_database_mode:
                     # 数据库模式：直接使用已解析的邮件列表
@@ -377,13 +403,8 @@ class MailBackup:
                         mail_filename = f"{mail_info['mail_id']}.eml"
                         mail_filepath = os.path.join(backup_dir, mail_filename)
 
-                        # 加密邮件（如果需要）
-                        if encrypt:
-                            config = DevelopmentConfig()
-                            cert_path = getattr(config, "SMIME_CERT_PATH", None)
-                            if not cert_path or not os.path.exists(cert_path):
-                                raise RuntimeError("SMIME证书未配置，无法执行加密备份")
-
+                        # 加密邮件（仅当 actual_encrypt 时；无证书则明文保存）
+                        if actual_encrypt:
                             encrypted_data = encrypt_mail(
                                 mail_info["raw_bytes"], cert_path=cert_path
                             )
@@ -411,13 +432,19 @@ class MailBackup:
                         success_count += 1
 
                     except Exception as e:
-                        print(f"备份邮件失败 (ID: {mail_id}): {str(e)}")
+                        mid = mail_info.get('mail_id', 'unknown')
+                        msg = f"备份邮件失败 (ID: {mid}): {str(e)}"
+                        print(msg)
+                        error_messages.append(msg)
                         continue
 
                 # 更新备份记录
                 backup_record.mail_count = success_count
                 backup_record.backup_size = total_size
-                backup_record.status = "success"
+                backup_record.status = "success" if success_count > 0 else "failed"
+                backup_record.encryption_method = "S/MIME" if actual_encrypt else "none"
+                if error_messages:
+                    backup_record.error_message = "\n".join(error_messages[:10])  # 最多保留10条
 
                 db.session.commit()
 

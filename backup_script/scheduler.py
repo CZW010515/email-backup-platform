@@ -62,18 +62,27 @@ class BackupScheduler:
             app = create_app(DevelopmentConfig)
             config = DevelopmentConfig()
 
-            # 创建备份实例
+            # 检查是否使用数据库模式（与 backup_service 一致）
+            maddy_db_path = project_root / "maddy_data" / "mail.db"
+            maddy_messages_dir = project_root / "maddy_data" / "messages"
+            use_db_mode = maddy_db_path.exists() and maddy_messages_dir.exists()
+
             backup = MailBackup(
                 host=config.MADDY_HOST,
                 port=config.MADDY_PORT,
                 user=config.MADDY_USER,
                 password=config.MADDY_PASSWORD,
                 use_ssl=config.MADDY_USE_SSL,
+                maddy_db_path=str(maddy_db_path) if use_db_mode else None,
+                maddy_messages_dir=str(maddy_messages_dir) if use_db_mode else None,
             )
 
-            # 执行备份（使用S/MIME加密）
+            # 仅当 S/MIME 证书已配置时启用加密，否则不加密
+            use_encrypt = bool(
+                getattr(config, "SMIME_CERT_PATH", None)
+                and os.path.exists(getattr(config, "SMIME_CERT_PATH", "") or "")
             backup_id = backup.backup_mails(
-                backup_storage_path=config.BACKUP_STORAGE_PATH, encrypt=True
+                backup_storage_path=config.BACKUP_STORAGE_PATH, encrypt=use_encrypt
             )
 
             if backup_id:
