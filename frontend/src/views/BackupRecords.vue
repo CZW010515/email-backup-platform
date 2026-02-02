@@ -50,25 +50,50 @@
       </el-form>
 
       <!-- 表格 -->
-      <el-table :data="records" v-loading="loading" stripe>
-        <el-table-column prop="id" label="ID" width="80" />
-        <el-table-column prop="backup_time" label="备份时间" width="180" />
-        <el-table-column prop="mail_count" label="邮件数量" width="120" />
-        <el-table-column prop="backup_size_mb" label="备份大小(MB)" width="120" />
-        <el-table-column prop="status" label="状态" width="100">
+      <el-table
+        :data="records"
+        v-loading="loading"
+        stripe
+        class="full-width-table"
+        :header-cell-style="{ 'text-align': 'center' }"
+        :cell-style="{ 'text-align': 'center' }"
+      >
+        <el-table-column prop="id" label="ID" width="100" />
+        <el-table-column prop="backup_time" label="备份时间" width="250" />
+        <el-table-column prop="mail_count" label="邮件数量" width="150" />
+        <el-table-column
+          prop="backup_size_mb"
+          label="备份大小(MB)"
+          width="150"
+        />
+        <el-table-column prop="status" label="状态" width="150">
           <template #default="scope">
-            <el-tag :type="scope.row.status === 'success' ? 'success' : 'danger'">
-              {{ scope.row.status === 'success' ? '成功' : '失败' }}
+            <el-tag
+              :type="scope.row.status === 'success' ? 'success' : 'danger'"
+            >
+              {{ scope.row.status === "success" ? "成功" : "失败" }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="encryption_method" label="加密方式" width="120" />
+        <el-table-column
+          prop="encryption_method"
+          label="加密方式"
+          min-width="120"
+        />
         <el-table-column label="操作" width="200" fixed="right">
           <template #default="scope">
-            <el-button type="primary" size="small" @click="handleViewDetail(scope.row.id)">
+            <el-button
+              type="primary"
+              size="small"
+              @click="handleViewDetail(scope.row.id)"
+            >
               查看详情
             </el-button>
-            <el-button type="success" size="small" @click="handleRestore(scope.row.id)">
+            <el-button
+              type="success"
+              size="small"
+              @click="handleRestore(scope.row.id)"
+            >
               恢复
             </el-button>
           </template>
@@ -91,116 +116,116 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus } from '@element-plus/icons-vue'
-import { getBackupRecords, triggerBackup } from '@/api'
+import { ref, onMounted } from "vue";
+import { useRouter } from "vue-router";
+import { ElMessage, ElMessageBox } from "element-plus";
+import { Plus } from "@element-plus/icons-vue";
+import { getBackupRecords, triggerBackup } from "@/api";
 
-const router = useRouter()
+const router = useRouter();
 
-const loading = ref(false)
-const records = ref([])
+const loading = ref(false);
+const records = ref([]);
 const searchForm = ref({
-  status: '',
-  start_date: '',
-  end_date: ''
-})
+  status: "",
+  start_date: "",
+  end_date: "",
+});
 const pagination = ref({
   page: 1,
   per_page: 20,
-  total: 0
-})
+  total: 0,
+});
 
 // 加载数据
 const loadData = async () => {
-  loading.value = true
+  loading.value = true;
   try {
     const params = {
       page: pagination.value.page,
       per_page: pagination.value.per_page,
-      ...searchForm.value
-    }
+      ...searchForm.value,
+    };
     // 移除空值
-    Object.keys(params).forEach(key => {
-      if (params[key] === '' || params[key] === null) {
-        delete params[key]
+    Object.keys(params).forEach((key) => {
+      if (params[key] === "" || params[key] === null) {
+        delete params[key];
       }
-    })
-    
-    const res = await getBackupRecords(params)
-    records.value = res.data.records
+    });
+
+    const res = await getBackupRecords(params);
+    records.value = res.data.records;
     pagination.value = {
       ...pagination.value,
-      ...res.data.pagination
-    }
+      ...res.data.pagination,
+    };
   } catch (error) {
-    ElMessage.error('加载数据失败')
+    ElMessage.error("加载数据失败");
   } finally {
-    loading.value = false
+    loading.value = false;
   }
-}
+};
 
 // 查询
 const handleSearch = () => {
-  pagination.value.page = 1
-  loadData()
-}
+  pagination.value.page = 1;
+  loadData();
+};
 
 // 重置
 const handleReset = () => {
   searchForm.value = {
-    status: '',
-    start_date: '',
-    end_date: ''
-  }
-  handleSearch()
-}
+    status: "",
+    start_date: "",
+    end_date: "",
+  };
+  handleSearch();
+};
 
 // 分页变化
 const handleSizeChange = () => {
-  loadData()
-}
+  loadData();
+};
 
 const handlePageChange = () => {
-  loadData()
-}
+  loadData();
+};
 
 // 查看详情
 const handleViewDetail = (id) => {
-  router.push(`/backup-records/${id}`)
-}
+  router.push(`/backup-records/${id}`);
+};
 
 // 恢复
 const handleRestore = (id) => {
-  router.push(`/backup-records/${id}?action=restore`)
-}
+  router.push(`/backup-records/${id}?action=restore`);
+};
 
 // 手动触发备份
 const handleTriggerBackup = async () => {
   try {
-    await ElMessageBox.confirm('确定要手动触发备份吗？', '提示', {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-    
-    const res = await triggerBackup()
-    ElMessage.success(res.message || '备份任务已触发')
+    await ElMessageBox.confirm("确定要手动触发备份吗？", "提示", {
+      confirmButtonText: "确定",
+      cancelButtonText: "取消",
+      type: "warning",
+    });
+
+    const res = await triggerBackup();
+    ElMessage.success(res.message || "备份任务已触发");
     // 延迟刷新数据
     setTimeout(() => {
-      loadData()
-    }, 2000)
+      loadData();
+    }, 2000);
   } catch (error) {
-    if (error !== 'cancel') {
-      ElMessage.error('触发备份失败')
+    if (error !== "cancel") {
+      ElMessage.error("触发备份失败");
     }
   }
-}
+};
 
 onMounted(() => {
-  loadData()
-})
+  loadData();
+});
 </script>
 
 <style scoped>
@@ -212,6 +237,15 @@ onMounted(() => {
 
 .backup-records :deep(.el-card) {
   width: 100%;
+}
+
+.backup-records :deep(.el-card__body) {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.full-width-table {
+  width: 100% !important;
 }
 
 .card-header {
@@ -246,5 +280,3 @@ onMounted(() => {
   justify-content: flex-end;
 }
 </style>
-
-
