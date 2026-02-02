@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import BackupRecords from '@/views/BackupRecords.vue'
 import BackupDetail from '@/views/BackupDetail.vue'
 import RestoreRecords from '@/views/RestoreRecords.vue'
+import Profile from '@/views/Profile.vue'
 import Login from '@/views/Login.vue'
 
 const routes = [
@@ -28,6 +29,11 @@ const routes = [
     path: '/restore-records',
     name: 'RestoreRecords',
     component: RestoreRecords
+  },
+  {
+    path: '/profile',
+    name: 'Profile',
+    component: Profile
   }
 ]
 

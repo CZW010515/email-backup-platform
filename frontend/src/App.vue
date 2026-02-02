@@ -32,6 +32,10 @@
           <el-icon><Refresh /></el-icon>
           <template #title>恢复记录</template>
         </el-menu-item>
+        <el-menu-item index="/profile">
+          <el-icon><User /></el-icon>
+          <template #title>个人中心</template>
+        </el-menu-item>
       </el-menu>
     </el-aside>
 
@@ -119,6 +123,7 @@ const currentPageName = computed(() => {
   const routeMap = {
     "/backup-records": "备份记录",
     "/restore-records": "恢复记录",
+    "/profile": "个人中心",
   };
   return routeMap[route.path] || "首页";
 });
@@ -133,7 +138,7 @@ const handleCommand = (command) => {
       handleLogout();
       break;
     case "profile":
-      ElMessage.info("个人中心功能开发中");
+      router.push("/profile");
       break;
     case "settings":
       ElMessage.info("系统设置功能开发中");

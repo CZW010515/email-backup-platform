@@ -71,3 +71,21 @@ export const getCurrentUser = () => {
   })
 }
 
+/** 更新当前用户资料（用户名） */
+export const updateProfile = (data) => {
+  return request({
+    url: '/auth/me',
+    method: 'put',
+    data
+  })
+}
+
+/** 修改当前用户密码 */
+export const changePassword = (data) => {
+  return request({
+    url: '/auth/password',
+    method: 'put',
+    data
+  })
+}
+

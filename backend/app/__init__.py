@@ -23,6 +23,7 @@ def create_app(config_class=Config):
             r"/api/*": {
                 "origins": [
                     "http://localhost:5173",
+                    "http://localhost:5178",
                     "http://localhost:3000",
                 ],  # Vue开发服务器
                 "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
