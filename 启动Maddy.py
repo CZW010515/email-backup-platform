@@ -105,10 +105,16 @@ smtp tcp://0.0.0.0:25 {
     deliver_to &local_storage
 }
 
-# IMAP service (read mail)
-# Note: Authentication is handled via passwd file at /data/passwd
-# Maddy will automatically use this file if it exists
-imap tcp://0.0.0.0:143 {
+# 认证：从 passwd 文件读取用户密码
+auth.pass_table local_auth {
+    table file /data/passwd
+}
+
+# IMAP service (read mail) - 143 明文，993 TLS
+imap tcp://0.0.0.0:143 tls://0.0.0.0:993 {
+    auth &local_auth
+    insecure_auth yes
+    tls file /data/tls/fullchain.pem /data/tls/privkey.pem
     storage &local_storage
 }
 """
@@ -234,7 +240,8 @@ imap tcp://0.0.0.0:143 {
                 if f"{user}:" not in existing_content:
                     password_bytes = password.encode('utf-8')
                     password_hash = bcrypt.hashpw(password_bytes, bcrypt.gensalt()).decode('utf-8')
-                    passwd_entries.append(f"{user}:{password_hash}\n")
+                    # Maddy pass_table 需要 bcrypt: 前缀
+                    passwd_entries.append(f"{user}:bcrypt:{password_hash}\n")
                     print(f"  OK: Password hash prepared for passwd file")
                 else:
                     print(f"  INFO: User already in passwd file")
@@ -261,7 +268,8 @@ imap tcp://0.0.0.0:143 {
                 try:
                     password_bytes = password.encode('utf-8')
                     password_hash = bcrypt.hashpw(password_bytes, bcrypt.gensalt()).decode('utf-8')
-                    passwd_entry = f"{user}:{password_hash}\n"
+                    # Maddy pass_table 需要 bcrypt: 前缀
+                    passwd_entry = f"{user}:bcrypt:{password_hash}\n"
                     passwd_file = Path("maddy_data/passwd")
                     existing_content = passwd_file.read_text(encoding='utf-8') if passwd_file.exists() else ""
                     if f"{user}:" not in existing_content:
