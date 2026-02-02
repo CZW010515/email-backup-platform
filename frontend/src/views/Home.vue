@@ -57,8 +57,8 @@
         </div>
 
         <!-- 图表区域 -->
-        <div class="charts-row">
-          <el-card shadow="never" class="chart-card wide">
+        <div class="charts-row wide">
+          <el-card shadow="never" class="chart-card">
             <template #header>备份趋势（近 30 天）</template>
             <div ref="backupTrendRef" class="chart"></div>
           </el-card>
