@@ -13,6 +13,7 @@ from app import db
 from app.models import BackupRecord, MailIndex, RestoreRecord
 import imaplib
 import email
+from email.utils import getaddresses
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 
@@ -123,13 +124,62 @@ class RestoreService:
                 # 将错误消息列表转换为字符串
                 error_messages = error_messages_list if error_messages_list else []
             else:
-                # IMAP模式：通过 IMAP APPEND 恢复
-                if not self.connect():
-                    return 0, len(mails), "连接邮件服务器失败"
-                
-                # 选择收件箱
-                self.mail.select('INBOX')
-                
+                # IMAP模式：通过 IMAP APPEND 恢复，并尽量按原收件人恢复到对应账号的 INBOX
+                # 约定：所有本地账户使用同一恢复密码（MADDY_PASSWORD），见 Config.MADDY_PASSWORD。
+                imap_clients = {}
+
+                def get_or_create_client(username: str, force_reconnect: bool = False):
+                    """
+                    为指定用户获取/创建 IMAP 连接。
+                    Maddy 默认允许不同账号使用同一密码（开发环境下），这里统一用 self.password 登录。
+                    """
+                    if (not force_reconnect) and username in imap_clients:
+                        return imap_clients[username]
+                    try:
+                        # 关闭旧连接（如果需要重连）
+                        if force_reconnect and username in imap_clients:
+                            try:
+                                old = imap_clients.pop(username)
+                                old.close()
+                                old.logout()
+                            except Exception:
+                                pass
+
+                        if self.use_ssl:
+                            client = imaplib.IMAP4_SSL(self.host, self.port, timeout=10)
+                        else:
+                            client = imaplib.IMAP4(self.host, self.port, timeout=10)
+                        client.login(username, self.password)
+                        client.select("INBOX")
+                        imap_clients[username] = client
+                        return client
+                    except Exception as e:
+                        msg = f"连接 IMAP 用户 {username} 失败: {e}"
+                        print(msg)
+                        error_messages.append(msg)
+                        return None
+
+                def append_with_retry(username: str, mail_bytes: bytes):
+                    """
+                    对 APPEND 做一次自动重试，处理偶发的 EOF（unexpected response: b''）。
+                    """
+                    client = get_or_create_client(username)
+                    if not client:
+                        return False, f"无法连接 IMAP 用户: {username}"
+                    try:
+                        client.append("INBOX", None, None, mail_bytes)
+                        return True, None
+                    except (imaplib.IMAP4.abort, imaplib.IMAP4.error, OSError, EOFError) as e:
+                        # 典型：unexpected response: b''（服务器断开）
+                        client2 = get_or_create_client(username, force_reconnect=True)
+                        if not client2:
+                            return False, f"IMAP 重连失败: {username}, 原因: {e}"
+                        try:
+                            client2.append("INBOX", None, None, mail_bytes)
+                            return True, None
+                        except Exception as e2:
+                            return False, f"IMAP APPEND 失败: {username}, 原因: {e2}"
+
                 # 恢复每封邮件
                 for mail_index in mails:
                     try:
@@ -138,26 +188,49 @@ class RestoreService:
                             failed_count += 1
                             error_messages.append(f"备份文件不存在: {mail_index.file_path}")
                             continue
-                        
-                        # 读取加密的邮件数据
-                        with open(mail_index.file_path, 'rb') as f:
-                            encrypted_data = f.read()
-                        
-                        # 解密邮件
-                        decrypted_data = decrypt_mail(encrypted_data, key_path=key_path)
-                        
-                        # 解析邮件
+
+                        # 读取邮件数据（可能已加密）
+                        with open(mail_index.file_path, "rb") as f:
+                            mail_data = f.read()
+
+                        # 尝试解密（如果加密了）
+                        try:
+                            decrypted_data = decrypt_mail(mail_data, key_path=key_path)
+                        except Exception:
+                            decrypted_data = mail_data
+
+                        # 解析邮件头，确定收件人
                         mail_message = email.message_from_bytes(decrypted_data)
-                        
-                        # 转换为字符串格式
-                        mail_string = mail_message.as_string()
-                        
-                        # 恢复到Maddy服务器
-                        # 使用APPEND命令将邮件添加到收件箱
-                        self.mail.append('INBOX', None, None, mail_string.encode('utf-8'))
-                        
+                        delivered_to = mail_message.get("Delivered-To", "") or ""
+                        to_header = mail_message.get("To", "") or ""
+                        fallback_recipient = (mail_index.recipient or "")
+
+                        # 优先 Delivered-To（通常只有一个），否则解析 To（可能多个地址）
+                        user_email = ""
+                        if delivered_to.strip():
+                            parsed = getaddresses([delivered_to])
+                            if parsed and parsed[0][1]:
+                                user_email = parsed[0][1].strip()
+                        if (not user_email) and to_header.strip():
+                            parsed = getaddresses([to_header])
+                            emails = [addr.strip() for _, addr in parsed if addr and addr.strip()]
+                            if emails:
+                                user_email = emails[0]
+                        if (not user_email) and fallback_recipient.strip():
+                            parsed = getaddresses([fallback_recipient])
+                            if parsed and parsed[0][1]:
+                                user_email = parsed[0][1].strip()
+
+                        # 如果无法确定收件人，就回退到当前配置的 MADDY_USER
+                        target_user = user_email or self.user
+                        ok, err = append_with_retry(target_user, decrypted_data)
+                        if not ok:
+                            failed_count += 1
+                            error_messages.append(f"恢复邮件失败 (ID: {mail_index.id}): {err}")
+                            continue
+
                         success_count += 1
-                        
+
                     except Exception as e:
                         failed_count += 1
                         error_msg = f"恢复邮件失败 (ID: {mail_index.id}): {str(e)}"
@@ -199,8 +272,25 @@ class RestoreService:
             return 0, len(mail_index_ids), error_msg
             
         finally:
-            if not self.use_database_mode:
-                self.disconnect()
+            # 关闭所有 IMAP 连接
+            try:
+                # 兼容旧逻辑：如果使用了 self.mail，则关闭
+                if not self.use_database_mode and getattr(self, "mail", None):
+                    try:
+                        self.mail.close()
+                        self.mail.logout()
+                    except Exception:
+                        pass
+                # 同时关闭在 IMAP 模式下动态创建的连接
+                if "imap_clients" in locals():
+                    for c in imap_clients.values():
+                        try:
+                            c.close()
+                            c.logout()
+                        except Exception:
+                            pass
+            finally:
+                self.mail = None
     
     def _restore_to_database(self, mails, key_path=None):
         """
