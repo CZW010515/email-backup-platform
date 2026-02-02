@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import Home from '@/views/Home.vue'
 import BackupRecords from '@/views/BackupRecords.vue'
 import BackupDetail from '@/views/BackupDetail.vue'
 import RestoreRecords from '@/views/RestoreRecords.vue'
@@ -13,7 +14,8 @@ const routes = [
   },
   {
     path: '/',
-    redirect: '/backup-records'
+    name: 'Home',
+    component: Home
   },
   {
     path: '/backup-records',
@@ -49,7 +51,7 @@ router.beforeEach((to, from, next) => {
   if (to.path === '/login') {
     // 如果已登录，访问登录页时重定向到首页
     if (token) {
-      return next('/backup-records')
+      return next('/')
     }
     return next()
   }

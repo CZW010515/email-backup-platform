@@ -36,11 +36,12 @@ def create_app(config_class=Config):
     db.init_app(app)
 
     # 注册蓝图
-    from app.api import auth_bp, backup_bp, restore_bp
-    
+    from app.api import auth_bp, backup_bp, restore_bp, dashboard_bp
+
     app.register_blueprint(auth_bp)
     app.register_blueprint(backup_bp)
     app.register_blueprint(restore_bp)
+    app.register_blueprint(dashboard_bp)
 
     # 创建数据库表
     with app.app_context():

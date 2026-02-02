@@ -89,3 +89,10 @@ export const changePassword = (data) => {
   })
 }
 
+// 仪表盘统计（首页图表）
+export const getDashboardStats = () => {
+  return request({
+    url: '/dashboard/stats',
+    method: 'get'
+  })
+}

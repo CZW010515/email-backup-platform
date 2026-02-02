@@ -24,6 +24,10 @@
         text-color="#e5e7eb"
         active-text-color="#60a5fa"
       >
+        <el-menu-item index="/">
+          <el-icon><House /></el-icon>
+          <template #title>首页</template>
+        </el-menu-item>
         <el-menu-item index="/backup-records">
           <el-icon><Document /></el-icon>
           <template #title>备份记录</template>
@@ -96,6 +100,7 @@ import { computed, ref, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import {
+  House,
   Document,
   Refresh,
   Folder,
@@ -121,6 +126,7 @@ const currentPageName = computed(() => {
     return "备份详情";
   }
   const routeMap = {
+    "/": "首页",
     "/backup-records": "备份记录",
     "/restore-records": "恢复记录",
     "/profile": "个人中心",
