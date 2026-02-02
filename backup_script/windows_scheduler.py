@@ -83,7 +83,7 @@ class WindowsTaskScheduler:
             task_def.Settings.StartWhenAvailable = True
             task_def.Settings.RunOnlyIfNetworkAvailable = False
             task_def.Settings.ExecutionTimeLimit = "PT0S"  # 无时间限制
-            task_def.Settings.DeleteExpiredTaskAfter = False
+            task_def.Settings.DeleteExpiredTaskAfter = ""   # 空字符串表示不自动删除过期任务（不能填False）
 
             # 设置触发器（每天指定时间执行）
             trigger = task_def.Triggers.Create(2)  # TASK_TRIGGER_DAILY = 2
