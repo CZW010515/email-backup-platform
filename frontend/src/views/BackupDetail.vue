@@ -166,6 +166,12 @@ onMounted(() => {
 <style scoped>
 .backup-detail {
   padding: 20px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.backup-detail :deep(.el-card) {
+  width: 100%;
 }
 
 .card-header {

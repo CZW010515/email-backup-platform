@@ -13,8 +13,12 @@
 
       <!-- 筛选条件 -->
       <el-form :inline="true" :model="searchForm" class="search-form">
-        <el-form-item label="状态">
-          <el-select v-model="searchForm.status" placeholder="请选择状态" clearable>
+        <el-form-item label="状态" class="form-item-status">
+          <el-select
+            v-model="searchForm.status"
+            placeholder="请选择状态"
+            clearable
+          >
             <el-option label="成功" value="success" />
             <el-option label="失败" value="failed" />
           </el-select>
@@ -202,6 +206,12 @@ onMounted(() => {
 <style scoped>
 .backup-records {
   padding: 20px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.backup-records :deep(.el-card) {
+  width: 100%;
 }
 
 .card-header {
@@ -212,6 +222,23 @@ onMounted(() => {
 
 .search-form {
   margin-bottom: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+}
+
+.search-form :deep(.el-form-item) {
+  margin-right: 0;
+  margin-bottom: 0;
+}
+
+.search-form .form-item-status :deep(.el-select) {
+  min-width: 140px;
+}
+
+.search-form :deep(.el-date-editor) {
+  width: 200px;
 }
 
 .pagination {

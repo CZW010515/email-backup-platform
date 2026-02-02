@@ -339,6 +339,11 @@ onMounted(() => {
   background: #f9fafb;
   padding: 24px;
   min-height: calc(100vh - 64px);
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  overflow: auto;
+  box-sizing: border-box;
 }
 
 /* 展开状态下的菜单项 */

@@ -78,6 +78,12 @@ onMounted(() => {
 <style scoped>
 .restore-records {
   padding: 20px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.restore-records :deep(.el-card) {
+  width: 100%;
 }
 
 .pagination {
