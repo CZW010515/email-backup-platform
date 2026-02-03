@@ -3,9 +3,7 @@
 用于验证 Maddy 是否正常运行，以及用户是否可以连接。
 
 传输加密说明：
-- 993 (IMAP over TLS)：加密传输，推荐。本系统默认使用 993。
-- 143 (IMAP)：明文传输。
-- 25 (SMTP)：明文；若需加密可配置 STARTTLS 或 587。
+- 993 (IMAP over TLS)、465 (SMTP TLS)：本系统仅开放加密端口。
 """
 
 import ssl
@@ -13,12 +11,12 @@ import imaplib
 import smtplib
 import sys
 
-# Maddy 服务器配置（优先 993 实现传输加密）
+# Maddy 服务器配置（仅 TLS 加密端口）
 MADDY_IMAP_HOST = "localhost"
-MADDY_IMAP_PORT_PLAIN = 143   # 明文
-MADDY_IMAP_PORT_TLS = 993     # TLS 加密
+MADDY_IMAP_PORT_PLAIN = 143   # 已关闭
+MADDY_IMAP_PORT_TLS = 993     # IMAP TLS
 MADDY_SMTP_HOST = "localhost"
-MADDY_SMTP_PORT = 25
+MADDY_SMTP_PORT_TLS = 465     # SMTP TLS
 
 # 测试用户列表（测试第一个用户）
 TEST_USERS = [
@@ -122,27 +120,29 @@ def test_imap_connection():
 
 
 def test_smtp_connection():
-    """测试 SMTP 连接"""
+    """测试 SMTP 连接（465 TLS）"""
     print("=" * 50)
     print("测试 SMTP 连接")
     print("=" * 50)
-    print(f"服务器: {MADDY_SMTP_HOST}:{MADDY_SMTP_PORT}")
+    print(f"服务器: {MADDY_SMTP_HOST}:{MADDY_SMTP_PORT_TLS} (TLS)")
     print(f"用户: {MADDY_USER}")
     print()
     
-    # 先检查容器是否运行
     if not check_maddy_running():
         print("❌ Maddy 容器未运行")
-        print("   请先运行: 启动Maddy.bat")
+        print("   请先运行: 启动Maddy.py 或 启动Maddy.bat")
         return False
     
     try:
-        # 连接 SMTP 服务器
-        print("正在连接 SMTP 服务器...")
-        server = smtplib.SMTP(MADDY_SMTP_HOST, MADDY_SMTP_PORT, timeout=5)
-        print("✓ SMTP 连接成功")
+        print("正在连接 SMTP 服务器 (465 TLS)...")
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        server = smtplib.SMTP_SSL(
+            MADDY_SMTP_HOST, MADDY_SMTP_PORT_TLS, timeout=5, context=ctx
+        )
+        print("✓ SMTP 连接成功 (端口 465, TLS 加密)")
         
-        # 尝试登录（Maddy 可能不需要认证）
         try:
             server.login(MADDY_USER, MADDY_PASSWORD)
             print("✓ SMTP 认证成功")
@@ -159,10 +159,9 @@ def test_smtp_connection():
     except ConnectionRefusedError:
         print(f"❌ 连接被拒绝")
         print("   可能的原因:")
-        print("   1. Maddy 容器未运行 - 运行: 启动Maddy.bat")
-        print("   2. 端口 25 被占用 - 检查: netstat -an | findstr 25")
+        print("   1. Maddy 容器未运行 - 运行: 启动Maddy.py")
+        print("   2. 端口 465 被占用 - 检查: netstat -an | findstr 465")
         print("   3. 容器启动失败 - 查看: docker logs maddy")
-        print("   4. 运行诊断: 检查Maddy状态.bat")
         return False
     except TimeoutError:
         print(f"❌ 连接超时")
