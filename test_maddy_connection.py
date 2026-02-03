@@ -1,15 +1,22 @@
 """
 测试 Maddy 邮件服务器连接
-用于验证 Maddy 是否正常运行，以及用户是否可以连接
+用于验证 Maddy 是否正常运行，以及用户是否可以连接。
+
+传输加密说明：
+- 993 (IMAP over TLS)：加密传输，推荐。本系统默认使用 993。
+- 143 (IMAP)：明文传输。
+- 25 (SMTP)：明文；若需加密可配置 STARTTLS 或 587。
 """
 
+import ssl
 import imaplib
 import smtplib
 import sys
 
-# Maddy 服务器配置
+# Maddy 服务器配置（优先 993 实现传输加密）
 MADDY_IMAP_HOST = "localhost"
-MADDY_IMAP_PORT = 143
+MADDY_IMAP_PORT_PLAIN = 143   # 明文
+MADDY_IMAP_PORT_TLS = 993     # TLS 加密
 MADDY_SMTP_HOST = "localhost"
 MADDY_SMTP_PORT = 25
 
@@ -40,53 +47,55 @@ def check_maddy_running():
 
 
 def test_imap_connection():
-    """测试 IMAP 连接"""
+    """测试 IMAP 连接（优先 993 TLS 传输加密，失败则尝试 143 明文）"""
     print("=" * 50)
     print("测试 IMAP 连接")
     print("=" * 50)
-    print(f"服务器: {MADDY_IMAP_HOST}:{MADDY_IMAP_PORT}")
     print(f"用户: {MADDY_USER}")
     print()
     
-    # 先检查容器是否运行
     if not check_maddy_running():
         print("❌ Maddy 容器未运行")
-        print("   请先运行: 启动Maddy.bat")
+        print("   请先运行: 启动Maddy.py 或 启动Maddy.bat")
         return False
     
-    try:
-        # 连接 IMAP 服务器（不使用 SSL）
-        print("正在连接 IMAP 服务器...")
-        mail = imaplib.IMAP4(MADDY_IMAP_HOST, MADDY_IMAP_PORT, timeout=5)
-        print("✓ IMAP 连接成功")
-        
-        # 登录
-        print("正在登录...")
+    # 优先测试 993 (TLS)，实现传输加密
+    def try_imap(use_ssl, port):
+        if use_ssl:
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            mail = imaplib.IMAP4_SSL(
+                MADDY_IMAP_HOST, port, timeout=5, ssl_context=ctx
+            )
+        else:
+            mail = imaplib.IMAP4(MADDY_IMAP_HOST, port, timeout=5)
         mail.login(MADDY_USER, MADDY_PASSWORD)
-        print("✓ IMAP 登录成功")
-        
-        # 列出邮箱
-        print("正在获取邮箱列表...")
         status, mailboxes = mail.list()
-        if status == "OK":
-            print("✓ 邮箱列表获取成功")
-            print(f"  找到 {len(mailboxes)} 个邮箱")
-            for mailbox in mailboxes[:5]:  # 只显示前5个
-                print(f"    - {mailbox.decode()}")
-        
-        # 选择收件箱
-        print("正在选择收件箱...")
-        status, messages = mail.select("INBOX")
-        if status == "OK":
-            print(f"✓ 收件箱选择成功")
-            print(f"  邮件总数: {int(messages[0])}")
-        
+        status2, messages = mail.select("INBOX")
         mail.close()
         mail.logout()
+        return True
+
+    try:
+        print("正在连接 IMAP 服务器 (993 TLS，传输加密)...")
+        try_imap(use_ssl=True, port=MADDY_IMAP_PORT_TLS)
+        print("✓ IMAP 连接成功 (端口 993, TLS 加密)")
+        print("✓ 传输时加密已启用")
         print()
         print("✅ IMAP 连接测试通过！")
         return True
-        
+    except Exception as e1:
+        print(f"  993 连接失败: {e1}")
+        print("  尝试 143 明文...")
+    try:
+        print("正在连接 IMAP 服务器 (143 明文)...")
+        try_imap(use_ssl=False, port=MADDY_IMAP_PORT_PLAIN)
+        print("✓ IMAP 连接成功 (端口 143，明文)")
+        print("⚠ 当前为明文传输；若要传输加密请确保 993 端口可用并配置 MADDY_PORT=993 MADDY_USE_SSL=true")
+        print()
+        print("✅ IMAP 连接测试通过！")
+        return True
     except imaplib.IMAP4.error as e:
         error_msg = str(e)
         print(f"❌ IMAP 错误: {error_msg}")

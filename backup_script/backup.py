@@ -3,6 +3,7 @@
 """
 
 import os
+import ssl
 import imaplib
 import email
 from email.header import decode_header
@@ -59,15 +60,19 @@ class MailBackup:
         self.use_database_mode = maddy_db_path is not None and maddy_messages_dir is not None
 
     def connect(self):
-        """连接邮件服务器"""
+        """连接邮件服务器（SSL 时使用不验证证书的 context，兼容自签名证书的传输加密）"""
         try:
             if self.use_ssl:
-                self.mail = imaplib.IMAP4_SSL(self.host, self.port)
+                # 使用 TLS 加密传输；自签名证书时跳过验证以便本地/开发环境可用
+                ctx = ssl.create_default_context()
+                ctx.check_hostname = False
+                ctx.verify_mode = ssl.CERT_NONE
+                self.mail = imaplib.IMAP4_SSL(self.host, self.port, ssl_context=ctx)
             else:
                 self.mail = imaplib.IMAP4(self.host, self.port)
 
             self.mail.login(self.user, self.password)
-            print(f"成功连接到邮件服务器: {self.host}:{self.port}")
+            print(f"成功连接到邮件服务器: {self.host}:{self.port}" + (" (TLS)" if self.use_ssl else ""))
             return True
         except Exception as e:
             print(f"连接邮件服务器失败: {str(e)}")

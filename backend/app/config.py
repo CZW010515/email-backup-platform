@@ -26,13 +26,13 @@ class Config:
     JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY") or "jwt-secret-key"
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=24)
 
-    # Maddy邮件服务器配置
+    # Maddy邮件服务器配置（传输加密：默认 993 + TLS）
     MADDY_HOST = os.environ.get("MADDY_HOST") or "localhost"
-    MADDY_PORT = int(os.environ.get("MADDY_PORT") or 143)
-    # 默认使用启动脚本创建的测试账户，便于本地演示备份/恢复
+    MADDY_PORT = int(os.environ.get("MADDY_PORT") or 993)  # 993=IMAP over TLS，143=明文
     MADDY_USER = os.environ.get("MADDY_USER") or "test@localhost"
     MADDY_PASSWORD = os.environ.get("MADDY_PASSWORD") or "test123"
-    MADDY_USE_SSL = os.environ.get("MADDY_USE_SSL", "False").lower() == "true"
+    # 默认 True：与 993 配合实现传输时加密；用 143 时请设为 false
+    MADDY_USE_SSL = os.environ.get("MADDY_USE_SSL", "true").lower() == "true"
 
     # 备份配置
     BACKUP_STORAGE_PATH = os.environ.get("BACKUP_STORAGE_PATH") or os.path.join(
@@ -40,9 +40,10 @@ class Config:
     )
     BACKUP_SCHEDULE = os.environ.get("BACKUP_SCHEDULE") or "0 2 * * *"  # 每天凌晨2点
 
-    # S/MIME加密配置
-    SMIME_CERT_PATH = os.environ.get("SMIME_CERT_PATH") or ""
-    SMIME_KEY_PATH = os.environ.get("SMIME_KEY_PATH") or ""
+    # S/MIME 加密配置（第二套证书：用于邮件内容加密，放在项目根目录 certs/）
+    _certs_dir = os.path.abspath(os.path.join(basedir, "..", "..", "certs"))
+    SMIME_CERT_PATH = os.environ.get("SMIME_CERT_PATH") or os.path.join(_certs_dir, "cert.pem")
+    SMIME_KEY_PATH = os.environ.get("SMIME_KEY_PATH") or os.path.join(_certs_dir, "key.pem")
 
     # 分页配置
     RECORDS_PER_PAGE = 20

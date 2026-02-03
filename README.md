@@ -147,8 +147,18 @@ SQLALCHEMY_DATABASE_URI = 'mysql+pymysql://用户名:密码@主机:端口/数据
 FLASK_ENV=development
 DATABASE_URL=mysql+pymysql://root:password@localhost:3306/mail_backup
 MADDY_HOST=localhost
-MADDY_PORT=143
+MADDY_PORT=993
+MADDY_USE_SSL=true
 ```
+
+**传输加密说明**：默认使用 **993 端口 + TLS**（IMAP over SSL），实现与 Maddy 之间的传输加密。若使用 143 或仅本地数据库模式，可设 `MADDY_PORT=143`、`MADDY_USE_SSL=false`。
+
+**两套证书说明**（按任务书“传输加密 + 邮件加密”）：
+
+| 用途 | 谁用 | 放在哪 | 怎么生成 | 怎么使用 |
+|------|------|--------|----------|----------|
+| **第一套：传输过程中加密** | **Maddy 服务器** | `maddy_data/tls/`（fullchain.pem + privkey.pem） | 运行 **启动Maddy.py** 时若不存在会自动用 OpenSSL 生成 | Maddy 读该目录，用于 IMAP 993、SMTP TLS 等；本系统不持有该私钥 |
+| **第二套：邮件内容加密** | **备份脚本 / 恢复服务** | 项目根目录 **`certs/`**（cert.pem + key.pem） | 运行 **启动Maddy.py** 时若不存在会自动生成；或单独运行 **`python 生成S-MIME证书.py`** | 备份时用 cert.pem 加密邮件文件，恢复时用 key.pem 解密；默认读 `certs/`，也可用环境变量 `SMIME_CERT_PATH`、`SMIME_KEY_PATH` 指定路径 |
 
 ## 定时任务配置
 

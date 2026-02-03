@@ -62,24 +62,43 @@ def main():
     print("OK: Directories created")
     print()
     
-    # Step 3: Generate TLS certificates if needed
-    print("[Step 3/7] Checking TLS certificates...")
-    cert_path = Path("maddy_data/tls/privkey.pem")
-    if not cert_path.exists():
-        print("TLS certificates not found.")
-        print("Generating TLS certificates (this may take a moment)...")
+    # Step 3: 第一套证书 —— TLS（仅供 Maddy 传输加密用）
+    print("[Step 3/8] 第一套证书：TLS（给 Maddy 用，传输过程中加密）...")
+    tls_key = Path("maddy_data/tls/privkey.pem")
+    if not tls_key.exists():
+        print("  TLS 证书不存在，正在生成（用于 IMAP 993 / SMTP TLS）...")
         current_dir = os.getcwd()
         cmd = f'docker run --rm -v "{current_dir}/maddy_data:/data" alpine/openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout /data/tls/privkey.pem -out /data/tls/fullchain.pem -subj "/CN=localhost"'
         returncode, _, _ = run_command(cmd, check=False)
         if returncode != 0:
-            print("ERROR: Failed to generate TLS certificates")
+            print("ERROR: TLS 证书生成失败")
             input("Press Enter to exit...")
             sys.exit(1)
-        print("OK: TLS certificates generated")
+        print("  OK: TLS 证书已生成 -> maddy_data/tls/")
     else:
-        print("OK: TLS certificates already exist")
+        print("  OK: TLS 证书已存在 -> maddy_data/tls/")
     print()
-    
+
+    # Step 3b: 第二套证书 —— S/MIME（仅供备份/恢复 邮件内容加密用）
+    print("[Step 3b/8] 第二套证书：S/MIME（给备份脚本用，邮件内容加密）...")
+    certs_dir = Path("certs")
+    smime_cert = certs_dir / "cert.pem"
+    smime_key = certs_dir / "key.pem"
+    if not smime_cert.exists() or not smime_key.exists():
+        print("  S/MIME 证书不存在，正在生成 -> certs/")
+        certs_dir.mkdir(exist_ok=True)
+        try:
+            sys.path.insert(0, os.getcwd())
+            from backup_script.encryption import generate_test_certificate
+            generate_test_certificate()
+            print("  OK: S/MIME 证书已生成 -> certs/cert.pem, certs/key.pem")
+        except Exception as e:
+            print(f"  WARNING: S/MIME 证书生成失败: {e}")
+            print("  可稍后运行: python 生成S-MIME证书.py")
+    else:
+        print("  OK: S/MIME 证书已存在 -> certs/")
+    print()
+
     # Step 4: Update configuration file
     print("[Step 4/8] Updating Maddy configuration...")
     config_content = """# Maddy Mail Server Configuration (Development)
@@ -130,12 +149,12 @@ imap tcp://0.0.0.0:143 tls://0.0.0.0:993 {
     print("OK: Old container removed")
     print()
     
-    # Step 5b: 修复 mail.db（容器已停止，可安全修改）
+    # Step 5b: 修复或重建 mail.db（容器已停止，可安全修改）
     print("[Step 5b/9] Fixing Maddy database (if exists)...")
-    try:
-        import sqlite3
-        db_path = Path("maddy_data/mail.db")
-        if db_path.exists():
+    db_path = Path("maddy_data/mail.db")
+    if db_path.exists():
+        try:
+            import sqlite3
             conn = sqlite3.connect(str(db_path))
             cursor = conn.cursor()
             # 修复 compressAlgo NULL
@@ -153,10 +172,19 @@ imap tcp://0.0.0.0:143 tls://0.0.0.0:993 {
                 print(f"OK: Fixed {c1} compressAlgo, synced uidnext")
             else:
                 print("OK: Database checked (uidnext synced)")
-        else:
-            print("OK: No existing db, skip")
-    except Exception as e:
-        print(f"WARNING: DB fix skipped: {e}")
+        except Exception as e:
+            err_msg = str(e).lower()
+            if "malformed" in err_msg or "disk i/o" in err_msg or "invalid" in err_msg:
+                backup_path = Path("maddy_data/mail.db.bak.corrupted")
+                if backup_path.exists():
+                    backup_path.unlink()
+                db_path.rename(backup_path)
+                print(f"WARNING: 数据库已损坏 ({e})，已备份为 mail.db.bak.corrupted 并删除原文件。")
+                print("  Maddy 启动时会自动创建新的空数据库。")
+            else:
+                print(f"WARNING: DB fix skipped: {e}")
+    else:
+        print("OK: No existing db, skip")
     print()
     
     # Step 5c: 强制刷新 passwd 文件（解决 bcrypt 认证失败）
@@ -342,6 +370,9 @@ imap tcp://0.0.0.0:143 tls://0.0.0.0:993 {
     print("1. Test connection: python test_maddy_connection.py")
     print("2. Send test emails: python 发送测试邮件.py")
     print("3. View logs: docker logs maddy")
+    print()
+    print("传输加密：本系统默认使用 993 端口 (IMAP over TLS)。")
+    print("  若备份/恢复走 143，则为明文；请配置 MADDY_PORT=993、MADDY_USE_SSL=true 以启用传输加密。")
     print()
     input("Press Enter to exit...")
 

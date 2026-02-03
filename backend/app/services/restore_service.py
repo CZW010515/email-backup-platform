@@ -11,6 +11,7 @@ from datetime import datetime
 from flask import current_app
 from app import db
 from app.models import BackupRecord, MailIndex, RestoreRecord
+import ssl
 import imaplib
 import email
 from email.utils import getaddresses
@@ -60,14 +61,22 @@ class RestoreService:
         self.maddy_messages_dir = maddy_messages_dir or (project_root / "maddy_data" / "messages")
         self.use_database_mode = Path(self.maddy_db_path).exists() and Path(self.maddy_messages_dir).exists()
     
+    def _ssl_context(self):
+        """用于 TLS 传输加密；自签名证书时跳过验证以便本地可用"""
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        return ctx
+
     def connect(self):
         """连接邮件服务器"""
         try:
             if self.use_ssl:
-                self.mail = imaplib.IMAP4_SSL(self.host, self.port)
+                self.mail = imaplib.IMAP4_SSL(
+                    self.host, self.port, ssl_context=self._ssl_context()
+                )
             else:
                 self.mail = imaplib.IMAP4(self.host, self.port)
-            
             self.mail.login(self.user, self.password)
             return True
         except Exception as e:
@@ -146,7 +155,10 @@ class RestoreService:
                                 pass
 
                         if self.use_ssl:
-                            client = imaplib.IMAP4_SSL(self.host, self.port, timeout=10)
+                            client = imaplib.IMAP4_SSL(
+                                self.host, self.port, timeout=10,
+                                ssl_context=self._ssl_context()
+                            )
                         else:
                             client = imaplib.IMAP4(self.host, self.port, timeout=10)
                         client.login(username, self.password)
