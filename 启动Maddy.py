@@ -118,10 +118,11 @@ storage.imapsql local_storage {
     dsn /data/mail.db
 }
 
-# SMTP service (receive mail)
-smtp tcp://0.0.0.0:25 {
+# SMTP service (receive mail) - 25 明文，465 TLS
+smtp tcp://0.0.0.0:25 tls://0.0.0.0:465 {
     hostname localhost
     deliver_to &local_storage
+    tls file /data/tls/fullchain.pem /data/tls/privkey.pem
 }
 
 # 认证：从 passwd 文件读取用户密码
@@ -152,6 +153,7 @@ imap tcp://0.0.0.0:143 tls://0.0.0.0:993 {
     # Step 5b: 修复或重建 mail.db（容器已停止，可安全修改）
     print("[Step 5b/9] Fixing Maddy database (if exists)...")
     db_path = Path("maddy_data/mail.db")
+    conn = None
     if db_path.exists():
         try:
             import sqlite3
@@ -167,7 +169,6 @@ imap tcp://0.0.0.0:143 tls://0.0.0.0:993 {
                 )
             """)
             conn.commit()
-            conn.close()
             if c1 > 0:
                 print(f"OK: Fixed {c1} compressAlgo, synced uidnext")
             else:
@@ -175,14 +176,40 @@ imap tcp://0.0.0.0:143 tls://0.0.0.0:993 {
         except Exception as e:
             err_msg = str(e).lower()
             if "malformed" in err_msg or "disk i/o" in err_msg or "invalid" in err_msg:
+                # 先关闭连接，否则本进程会占用文件导致无法重命名
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                    conn = None
                 backup_path = Path("maddy_data/mail.db.bak.corrupted")
-                if backup_path.exists():
-                    backup_path.unlink()
-                db_path.rename(backup_path)
-                print(f"WARNING: 数据库已损坏 ({e})，已备份为 mail.db.bak.corrupted 并删除原文件。")
-                print("  Maddy 启动时会自动创建新的空数据库。")
+                try:
+                    if backup_path.exists():
+                        backup_path.unlink()
+                    db_path.rename(backup_path)
+                    print(f"WARNING: 数据库已损坏，已备份为 mail.db.bak.corrupted 并删除原文件。")
+                    print("  Maddy 启动时会自动创建新的空数据库。")
+                except OSError as oe:
+                    # 文件被其他程序占用（如 WinError 32）
+                    import shutil
+                    try:
+                        shutil.copy2(db_path, backup_path)
+                        db_path.unlink()
+                        print(f"WARNING: 数据库已损坏，已复制到 mail.db.bak.corrupted 并删除原文件。")
+                    except OSError:
+                        print(f"WARNING: 数据库已损坏，且文件被占用无法移动。请先关闭可能使用 mail.db 的程序")
+                        print("  （如备份脚本、Flask、其他终端），然后手动删除 maddy_data\\mail.db 再重新运行本脚本。")
+                        input("Press Enter to exit...")
+                        sys.exit(1)
             else:
                 print(f"WARNING: DB fix skipped: {e}")
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
     else:
         print("OK: No existing db, skip")
     print()
@@ -204,14 +231,14 @@ imap tcp://0.0.0.0:143 tls://0.0.0.0:993 {
     # Step 6: Start Maddy container
     print("[Step 6/9] Starting Maddy container...")
     current_dir = os.getcwd()
-    cmd = f'docker run -d --name maddy -p 25:25 -p 143:143 -p 993:993 -v "{current_dir}/maddy_data:/data" -e MADDY_HOSTNAME=localhost -e MADDY_DOMAIN=localhost foxcpp/maddy:latest'
+    cmd = f'docker run -d --name maddy -p 25:25 -p 143:143 -p 465:465 -p 993:993 -v "{current_dir}/maddy_data:/data" -e MADDY_HOSTNAME=localhost -e MADDY_DOMAIN=localhost foxcpp/maddy:latest'
     returncode, _, _ = run_command(cmd, check=False)
     if returncode != 0:
         print("ERROR: Failed to start Maddy container")
         print()
         print("Please check:")
         print("1. Docker Desktop is running")
-        print("2. Ports 25, 143, 993 are not in use by other programs")
+        print("2. Ports 25, 143, 465, 993 are not in use by other programs")
         print("3. View logs: docker logs maddy")
         input("Press Enter to exit...")
         sys.exit(1)

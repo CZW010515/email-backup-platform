@@ -151,7 +151,7 @@ MADDY_PORT=993
 MADDY_USE_SSL=true
 ```
 
-**传输加密说明**：默认使用 **993 端口 + TLS**（IMAP over SSL），实现与 Maddy 之间的传输加密。若使用 143 或仅本地数据库模式，可设 `MADDY_PORT=143`、`MADDY_USE_SSL=false`。
+**传输加密说明**：Maddy 已配置 **IMAP 993（TLS）** 与 **SMTP 465（TLS）**，本系统默认连 993 做备份/恢复，实现传输加密。25/143 为明文端口（兼容用）；若仅用 SSL，可只用 993（IMAP）和 465（SMTP）。
 
 **两套证书说明**（按任务书“传输加密 + 邮件加密”）：
 

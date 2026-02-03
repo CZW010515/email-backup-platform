@@ -3,8 +3,7 @@ services:
     image: foxcpp/maddy:latest
     container_name: maddy
     ports:
-      - "25:25"
-      - "143:143"
+      - "465:465"
       - "587:587"
       - "993:993"
     volumes:
@@ -14,4 +13,3 @@ services:
       - MADDY_DOMAIN=localhost
     # Maddy will automatically use /data/maddy.conf
     restart: unless-stopped
-
