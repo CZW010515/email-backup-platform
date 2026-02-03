@@ -118,8 +118,8 @@ storage.imapsql local_storage {
     dsn /data/mail.db
 }
 
-# SMTP service (receive mail) - 25 明文，465 TLS
-smtp tcp://0.0.0.0:25 tls://0.0.0.0:465 {
+# SMTP service (receive mail) - 仅 TLS 加密端口 465
+smtp tls://0.0.0.0:465 {
     hostname localhost
     deliver_to &local_storage
     tls file /data/tls/fullchain.pem /data/tls/privkey.pem
@@ -130,8 +130,8 @@ auth.pass_table local_auth {
     table file /data/passwd
 }
 
-# IMAP service (read mail) - 143 明文，993 TLS
-imap tcp://0.0.0.0:143 tls://0.0.0.0:993 {
+# IMAP service (read mail) - 仅 TLS 加密端口 993
+imap tls://0.0.0.0:993 {
     auth &local_auth
     insecure_auth yes
     tls file /data/tls/fullchain.pem /data/tls/privkey.pem
@@ -231,14 +231,14 @@ imap tcp://0.0.0.0:143 tls://0.0.0.0:993 {
     # Step 6: Start Maddy container
     print("[Step 6/9] Starting Maddy container...")
     current_dir = os.getcwd()
-    cmd = f'docker run -d --name maddy -p 25:25 -p 143:143 -p 465:465 -p 993:993 -v "{current_dir}/maddy_data:/data" -e MADDY_HOSTNAME=localhost -e MADDY_DOMAIN=localhost foxcpp/maddy:latest'
+    cmd = f'docker run -d --name maddy -p 465:465 -p 993:993 -v "{current_dir}/maddy_data:/data" -e MADDY_HOSTNAME=localhost -e MADDY_DOMAIN=localhost foxcpp/maddy:latest'
     returncode, _, _ = run_command(cmd, check=False)
     if returncode != 0:
         print("ERROR: Failed to start Maddy container")
         print()
         print("Please check:")
         print("1. Docker Desktop is running")
-        print("2. Ports 25, 143, 465, 993 are not in use by other programs")
+        print("2. Ports 465, 993 are not in use by other programs")
         print("3. View logs: docker logs maddy")
         input("Press Enter to exit...")
         sys.exit(1)
