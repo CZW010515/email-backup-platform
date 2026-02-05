@@ -504,9 +504,11 @@ def main():
         maddy_messages_dir=maddy_messages_dir if use_db_mode else None,
     )
 
-    # 执行备份（暂时禁用加密，因为需要证书配置）
+    # 按任务书要求：备份邮件使用 S/MIME 加密存储；无证书时自动明文保存
+    cert_path = getattr(config, "SMIME_CERT_PATH", None)
+    use_encrypt = bool(cert_path and os.path.exists(cert_path))
     backup_id = backup.backup_mails(
-        backup_storage_path=config.BACKUP_STORAGE_PATH, encrypt=False
+        backup_storage_path=config.BACKUP_STORAGE_PATH, encrypt=use_encrypt
     )
 
     if backup_id:

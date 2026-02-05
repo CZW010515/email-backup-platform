@@ -46,9 +46,12 @@ class BackupService:
                     maddy_db_path=str(maddy_db_path) if use_db_mode else None,
                     maddy_messages_dir=str(maddy_messages_dir) if use_db_mode else None,
                 )
+                # 按任务书要求：备份邮件使用 S/MIME 加密存储；无证书时自动明文保存
+                cert_path = cfg.get("SMIME_CERT_PATH")
+                use_encrypt = bool(cert_path and os.path.exists(cert_path or ""))
                 backup.backup_mails(
                     backup_storage_path=cfg.get("BACKUP_STORAGE_PATH"),
-                    encrypt=False  # 暂时禁用加密，需要证书配置
+                    encrypt=use_encrypt
                 )
 
             thread = threading.Thread(target=run_backup, daemon=True)
