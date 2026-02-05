@@ -123,9 +123,11 @@ storage.imapsql local_storage {
     dsn /data/mail.db
 }
 
-# SMTP service (receive mail) - 仅 TLS 加密端口 465
+# SMTP service (receive mail) - 仅 TLS 加密端口 465，支持认证以便客户端发信
 smtp tls://0.0.0.0:465 {
     hostname localhost
+    auth &local_auth
+    insecure_auth yes
     deliver_to &local_storage
     tls file /data/tls/fullchain.pem /data/tls/privkey.pem
 }
