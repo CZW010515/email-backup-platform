@@ -68,7 +68,12 @@ def main():
     if not tls_key.exists():
         print("  TLS 证书不存在，正在生成（用于 IMAP 993 / SMTP TLS）...")
         current_dir = os.getcwd()
-        cmd = f'docker run --rm -v "{current_dir}/maddy_data:/data" alpine/openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout /data/tls/privkey.pem -out /data/tls/fullchain.pem -subj "/CN=localhost"'
+        # 必须带 SAN，否则 Thunderbird 等会报 tls: bad certificate
+        cmd = (
+            f'docker run --rm -v "{current_dir}/maddy_data:/data" alpine/openssl req -x509 -nodes -days 365 '
+            '-newkey rsa:2048 -keyout /data/tls/privkey.pem -out /data/tls/fullchain.pem '
+            '-subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,DNS:localhost.localdomain,IP:127.0.0.1"'
+        )
         returncode, _, _ = run_command(cmd, check=False)
         if returncode != 0:
             print("ERROR: TLS 证书生成失败")
