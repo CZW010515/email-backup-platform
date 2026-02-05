@@ -107,16 +107,27 @@ def get_backup_mails(id, current_user=None):
 @backup_bp.route('/backup/trigger', methods=['POST'])
 @login_required
 def trigger_backup(current_user=None):
-    """手动触发备份任务"""
+    """手动触发备份任务（同步执行，返回备份结果供前端展示）"""
     from app.services.backup_service import BackupService
 
-    success = BackupService.trigger_backup()
+    result = BackupService.trigger_backup()
+    status = result["status"]
+    message = result["message"]
+    backup_id = result["backup_id"]
 
-    if success:
+    if result["ok"]:
         return jsonify({
             "code": 200,
-            "message": "备份任务已触发",
-            "data": {"status": "triggered", "message": "备份任务将在后台执行"},
+            "message": message,
+            "data": {
+                "status": status,
+                "message": message,
+                "backup_id": backup_id,
+            },
         })
     else:
-        return jsonify({"code": 500, "message": "触发备份任务失败", "data": None}), 500
+        return jsonify({
+            "code": 500,
+            "message": message or "备份失败",
+            "data": {"status": "failed", "message": message, "backup_id": None},
+        }), 500

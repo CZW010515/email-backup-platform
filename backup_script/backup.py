@@ -336,9 +336,13 @@ class MailBackup:
             encrypt: 是否加密
 
         Returns:
-            备份记录ID
+            tuple: (backup_id, status, message)
+                - backup_id: 成功时为记录ID，否则为 None
+                - status: "success" | "no_new_mails" | "failed"
+                - message: 可展示给用户的提示文案
         """
         app = create_app(DevelopmentConfig)
+        no_new_mails_msg = "没有新邮件需要备份"
 
         with app.app_context():
             try:
@@ -351,17 +355,19 @@ class MailBackup:
                     print("使用数据库模式：从Maddy数据库读取邮件...")
                     mail_list = self.fetch_mails_from_database(since_date=last_backup_time)
                     if not mail_list:
-                        print("没有新邮件需要备份")
-                        return None
+                        print(no_new_mails_msg)
+                        return (None, "no_new_mails", no_new_mails_msg)
                     print(f"从数据库找到 {len(mail_list)} 封邮件")
                 else:
                     # 使用IMAP模式
                     if not self.connect():
-                        return None
+                        return (None, "failed", "连接邮件服务器失败")
                     mail_ids = self.fetch_new_mails(since_date=last_backup_time)
                     if not mail_ids:
-                        print("没有新邮件需要备份")
-                        return None
+                        print(no_new_mails_msg)
+                        if not self.use_database_mode:
+                            self.disconnect()
+                        return (None, "no_new_mails", no_new_mails_msg)
                     mail_list = None  # 将在循环中解析
 
                 # 创建备份目录
@@ -453,11 +459,9 @@ class MailBackup:
 
                 db.session.commit()
 
-                print(
-                    f"备份完成: 成功备份 {success_count} 封邮件，总大小 {total_size / 1024 / 1024:.2f} MB"
-                )
-
-                return backup_record.id
+                msg = f"成功备份 {success_count} 封邮件，总大小 {total_size / 1024 / 1024:.2f} MB"
+                print(f"备份完成: {msg}")
+                return (backup_record.id, "success", msg)
 
             except Exception as e:
                 print(f"备份过程出错: {str(e)}")
@@ -469,7 +473,7 @@ class MailBackup:
                         db.session.commit()
                 except Exception:
                     pass  # 如果更新失败，忽略错误
-                return None
+                return (None, "failed", str(e))
 
             finally:
                 if not self.use_database_mode:
@@ -507,14 +511,16 @@ def main():
     # 按任务书要求：备份邮件使用 S/MIME 加密存储；无证书时自动明文保存
     cert_path = getattr(config, "SMIME_CERT_PATH", None)
     use_encrypt = bool(cert_path and os.path.exists(cert_path))
-    backup_id = backup.backup_mails(
+    backup_id, status, message = backup.backup_mails(
         backup_storage_path=config.BACKUP_STORAGE_PATH, encrypt=use_encrypt
     )
 
-    if backup_id:
+    if status == "success":
         print(f"备份成功，记录ID: {backup_id}")
+    elif status == "no_new_mails":
+        print(message)
     else:
-        print("备份失败")
+        print(f"备份失败: {message}")
         sys.exit(1)
 
 

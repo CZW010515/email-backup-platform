@@ -212,14 +212,19 @@ const handleTriggerBackup = async () => {
     });
 
     const res = await triggerBackup();
-    ElMessage.success(res.message || "备份任务已触发");
-    // 延迟刷新数据
-    setTimeout(() => {
-      loadData();
-    }, 2000);
+    const msg = res.data?.message ?? res.message;
+    if (res.data?.status === "no_new_mails") {
+      ElMessage.info(msg || "没有新邮件需要备份");
+    } else if (res.data?.status === "success") {
+      ElMessage.success(msg || "备份完成");
+    } else {
+      ElMessage.success(msg || "备份任务已完成");
+    }
+    loadData();
   } catch (error) {
     if (error !== "cancel") {
-      ElMessage.error("触发备份失败");
+      const msg = error?.response?.data?.message ?? error?.message ?? "触发备份失败";
+      ElMessage.error(msg);
     }
   }
 };

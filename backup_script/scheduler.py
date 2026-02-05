@@ -81,15 +81,18 @@ class BackupScheduler:
             use_encrypt = bool(
                 getattr(config, "SMIME_CERT_PATH", None)
                 and os.path.exists(getattr(config, "SMIME_CERT_PATH", "") or "")
-            backup_id = backup.backup_mails(
+            backup_id, status, message = backup.backup_mails(
                 backup_storage_path=config.BACKUP_STORAGE_PATH, encrypt=use_encrypt
             )
 
-            if backup_id:
-                logger.info(f"备份任务完成，记录ID: {backup_id}")
+            if status == "success":
+                logger.info(f"备份任务完成，记录ID: {backup_id}，{message}")
                 return backup_id
+            elif status == "no_new_mails":
+                logger.info(message)
+                return None
             else:
-                logger.error("备份任务失败")
+                logger.error(f"备份任务失败: {message}")
                 return None
 
         except Exception as e:
