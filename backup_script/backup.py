@@ -116,7 +116,7 @@ class MailBackup:
                 # 如果没有备份记录，返回7天前（首次备份）
                 return datetime.utcnow() - timedelta(days=7)
 
-    def fetch_new_mails(self, since_date=None):
+    def fetch_new_mails(self, since_date=None, folder="INBOX"):
         """
         获取新邮件
 
@@ -130,8 +130,12 @@ class MailBackup:
             return []
 
         try:
-            # 选择收件箱
-            self.mail.select("INBOX")
+            # 选择指定邮箱文件夹（默认 INBOX）
+            status, _ = self.mail.select(folder)
+
+            if status != "OK":
+                print(f"选择邮箱文件夹失败: {folder} ({status})，跳过该文件夹")
+                return []
 
             # 构建搜索条件
             if since_date:
@@ -150,7 +154,7 @@ class MailBackup:
 
             # 获取邮件ID列表
             mail_ids = messages[0].split()
-            print(f"找到 {len(mail_ids)} 封邮件")
+            print(f"[{folder}] 找到 {len(mail_ids)} 封邮件")
             return mail_ids
 
         except Exception as e:
@@ -204,6 +208,7 @@ class MailBackup:
                 "mail_date": mail_date,
                 "raw_message": mail_message,
                 "raw_bytes": email_body,
+                # IMAP 模式下，调用方会补充 folder 字段
             }
 
         except Exception as e:
@@ -310,6 +315,8 @@ class MailBackup:
                         "mail_date": mail_date,
                         "raw_message": mail_message,
                         "raw_bytes": raw_bytes,
+                        # 数据库模式下目前无法精确区分邮箱文件夹，统一视为 INBOX
+                        "folder": "INBOX",
                     })
                     
                     processed_files.add(msg_file.name)
@@ -359,15 +366,29 @@ class MailBackup:
                         return (None, "no_new_mails", no_new_mails_msg)
                     print(f"从数据库找到 {len(mail_list)} 封邮件")
                 else:
-                    # 使用IMAP模式
+                    # 使用 IMAP 模式：同时备份 INBOX 和 Sent 等常用文件夹
                     if not self.connect():
                         return (None, "failed", "连接邮件服务器失败")
-                    mail_ids = self.fetch_new_mails(since_date=last_backup_time)
-                    if not mail_ids:
+
+                    imap_folders = ["INBOX", "Sent"]
+                    folder_mail_ids = {}
+                    total_ids = 0
+                    for folder in imap_folders:
+                        try:
+                            ids = self.fetch_new_mails(since_date=last_backup_time, folder=folder)
+                            if ids:
+                                folder_mail_ids[folder] = ids
+                                total_ids += len(ids)
+                        except Exception as e:
+                            print(f"获取文件夹 {folder} 新邮件失败: {e}")
+                            continue
+
+                    if total_ids == 0:
                         print(no_new_mails_msg)
                         if not self.use_database_mode:
                             self.disconnect()
                         return (None, "no_new_mails", no_new_mails_msg)
+
                     mail_list = None  # 将在循环中解析
 
                 # 创建备份目录
@@ -400,12 +421,14 @@ class MailBackup:
                     # 数据库模式：直接使用已解析的邮件列表
                     mail_items = mail_list
                 else:
-                    # IMAP模式：需要解析每封邮件
+                    # IMAP 模式：需要解析每封邮件，并记录所属文件夹
                     mail_items = []
-                    for mail_id in mail_ids:
-                        mail_info = self.parse_mail(mail_id)
-                        if mail_info:
-                            mail_items.append(mail_info)
+                    for folder, ids in folder_mail_ids.items():
+                        for mail_id in ids:
+                            mail_info = self.parse_mail(mail_id)
+                            if mail_info:
+                                mail_info["folder"] = folder
+                                mail_items.append(mail_info)
 
                 for mail_info in mail_items:
                     try:
@@ -435,6 +458,7 @@ class MailBackup:
                             subject=mail_info["subject"],
                             sender=mail_info["sender"],
                             recipient=mail_info["recipient"],
+                            folder=mail_info.get("folder") or "INBOX",
                             mail_date=mail_info["mail_date"],
                             file_path=mail_filepath,
                             file_size=file_size,

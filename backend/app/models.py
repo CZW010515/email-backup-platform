@@ -49,6 +49,8 @@ class MailIndex(db.Model):
     subject = db.Column(db.String(500), comment='邮件主题')
     sender = db.Column(db.String(255), comment='发件人')
     recipient = db.Column(db.String(255), comment='收件人')
+    # 原始邮箱文件夹（如 INBOX / Sent / Drafts），用于恢复到正确位置
+    folder = db.Column(db.String(100), default='INBOX', comment='原始邮箱文件夹')
     mail_date = db.Column(db.DateTime, comment='邮件日期')
     file_path = db.Column(db.String(500), nullable=False, comment='备份文件路径')
     file_size = db.Column(db.Integer, default=0, comment='文件大小(字节)')
@@ -67,6 +69,7 @@ class MailIndex(db.Model):
             'subject': self.subject,
             'sender': self.sender,
             'recipient': self.recipient,
+            'folder': self.folder or 'INBOX',
             'mail_date': self.mail_date.isoformat() if self.mail_date else None,
             'file_path': self.file_path,
             'file_size': self.file_size,

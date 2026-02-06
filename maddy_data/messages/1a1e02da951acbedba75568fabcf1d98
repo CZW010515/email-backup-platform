@@ -1,16 +1,16 @@
 Delivered-To: test@localhost
 Return-Path: <user1@localhost>
 Received: from [127.0.0.1] ([172.17.0.1]) by localhost (envelope-sender
- <user1@localhost>) with ESMTPS id 7755b8be; Fri, 06 Feb 2026 12:05:17 +0000
-Message-ID: <94a5e566-3710-4d00-a89a-dd3a3ee3a1a1@localhost>
-Date: Fri, 6 Feb 2026 20:05:17 +0800
+ <user1@localhost>) with ESMTPS id ae4a00c8; Fri, 06 Feb 2026 12:12:58 +0000
+Message-ID: <2c1754b4-e411-457d-a0e9-1c5e4cd99a66@localhost>
+Date: Fri, 6 Feb 2026 20:12:58 +0800
 MIME-Version: 1.0
 User-Agent: Mozilla Thunderbird
 To: test@localhost
 From: "user1@localhost" <user1@localhost>
-Subject: 00000
+Subject: 2222
 Content-Type: text/plain; charset=UTF-8; format=flowed
 Content-Transfer-Encoding: 7bit
 
-00000
+22222
 

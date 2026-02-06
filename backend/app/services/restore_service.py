@@ -171,7 +171,7 @@ class RestoreService:
                         error_messages.append(msg)
                         return None
 
-                def append_with_retry(username: str, mail_bytes: bytes):
+                def append_with_retry(username: str, mailbox: str, mail_bytes: bytes):
                     """
                     对 APPEND 做一次自动重试，处理偶发的 EOF（unexpected response: b''）。
                     """
@@ -179,7 +179,18 @@ class RestoreService:
                     if not client:
                         return False, f"无法连接 IMAP 用户: {username}"
                     try:
-                        client.append("INBOX", None, None, mail_bytes)
+                        # 每次 APPEND 前都选择目标邮箱文件夹
+                        try:
+                            client.select(mailbox)
+                        except Exception:
+                            # 选择失败时退回 INBOX，避免整个恢复失败
+                            mailbox_fallback = "INBOX"
+                            try:
+                                client.select(mailbox_fallback)
+                                mailbox = mailbox_fallback
+                            except Exception:
+                                pass
+                        client.append(mailbox, None, None, mail_bytes)
                         return True, None
                     except (imaplib.IMAP4.abort, imaplib.IMAP4.error, OSError, EOFError) as e:
                         # 典型：unexpected response: b''（服务器断开）
@@ -187,7 +198,16 @@ class RestoreService:
                         if not client2:
                             return False, f"IMAP 重连失败: {username}, 原因: {e}"
                         try:
-                            client2.append("INBOX", None, None, mail_bytes)
+                            try:
+                                client2.select(mailbox)
+                            except Exception:
+                                mailbox_fallback = "INBOX"
+                                try:
+                                    client2.select(mailbox_fallback)
+                                    mailbox = mailbox_fallback
+                                except Exception:
+                                    pass
+                            client2.append(mailbox, None, None, mail_bytes)
                             return True, None
                         except Exception as e2:
                             return False, f"IMAP APPEND 失败: {username}, 原因: {e2}"
@@ -211,31 +231,61 @@ class RestoreService:
                         except Exception:
                             decrypted_data = mail_data
 
-                        # 解析邮件头，确定收件人
+                        # 解析邮件头，确定收件人 / 发件人
                         mail_message = email.message_from_bytes(decrypted_data)
                         delivered_to = mail_message.get("Delivered-To", "") or ""
                         to_header = mail_message.get("To", "") or ""
+                        from_header = mail_message.get("From", "") or ""
                         fallback_recipient = (mail_index.recipient or "")
+                        fallback_sender = (mail_index.sender or "")
 
-                        # 优先 Delivered-To（通常只有一个），否则解析 To（可能多个地址）
-                        user_email = ""
-                        if delivered_to.strip():
-                            parsed = getaddresses([delivered_to])
-                            if parsed and parsed[0][1]:
-                                user_email = parsed[0][1].strip()
-                        if (not user_email) and to_header.strip():
-                            parsed = getaddresses([to_header])
-                            emails = [addr.strip() for _, addr in parsed if addr and addr.strip()]
-                            if emails:
-                                user_email = emails[0]
-                        if (not user_email) and fallback_recipient.strip():
-                            parsed = getaddresses([fallback_recipient])
-                            if parsed and parsed[0][1]:
-                                user_email = parsed[0][1].strip()
+                        # 根据邮件来源/去向和原始文件夹决定“要恢复到哪个账号”
+                        # - 普通邮件（INBOX）：按收件人（Delivered-To / To / 备份时记录的 recipient）恢复
+                        # - 发件箱邮件（Sent）：按发件人（From / 备份时记录的 sender）恢复到对应账号的 Sent
+                        folder = (getattr(mail_index, "folder", None) or "INBOX").strip()
+                        folder_upper = folder.upper()
 
-                        # 如果无法确定收件人，就回退到当前配置的 MADDY_USER
-                        target_user = user_email or self.user
-                        ok, err = append_with_retry(target_user, decrypted_data)
+                        if folder_upper in ("SENT", "\\SENT"):
+                            # Sent 邮件：优先解析发件人邮箱
+                            sender_email = ""
+                            if from_header.strip():
+                                parsed = getaddresses([from_header])
+                                if parsed and parsed[0][1]:
+                                    sender_email = parsed[0][1].strip()
+                            if (not sender_email) and fallback_sender.strip():
+                                parsed = getaddresses([fallback_sender])
+                                if parsed and parsed[0][1]:
+                                    sender_email = parsed[0][1].strip()
+                            target_user = sender_email or self.user
+                        else:
+                            # INBOX 等其他文件夹：按收件人恢复
+                            user_email = ""
+                            if delivered_to.strip():
+                                parsed = getaddresses([delivered_to])
+                                if parsed and parsed[0][1]:
+                                    user_email = parsed[0][1].strip()
+                            if (not user_email) and to_header.strip():
+                                parsed = getaddresses([to_header])
+                                emails = [addr.strip() for _, addr in parsed if addr and addr.strip()]
+                                if emails:
+                                    user_email = emails[0]
+                            if (not user_email) and fallback_recipient.strip():
+                                parsed = getaddresses([fallback_recipient])
+                                if parsed and parsed[0][1]:
+                                    user_email = parsed[0][1].strip()
+                            # 如果无法确定收件人，就回退到当前配置的 MADDY_USER
+                            target_user = user_email or self.user
+
+                        # 恢复到原始邮箱文件夹（默认 INBOX；Sent 文件夹名在 Maddy 中即 "Sent"）
+                        if folder_upper in ("INBOX",):
+                            target_mailbox = "INBOX"
+                        elif folder_upper in ("SENT", "\\SENT"):
+                            target_mailbox = "Sent"
+                        else:
+                            # 其他文件夹暂不区分，统一回退到 INBOX，避免失败
+                            target_mailbox = "INBOX"
+
+                        ok, err = append_with_retry(target_user, target_mailbox, decrypted_data)
                         if not ok:
                             failed_count += 1
                             error_messages.append(f"恢复邮件失败 (ID: {mail_index.id}): {err}")
