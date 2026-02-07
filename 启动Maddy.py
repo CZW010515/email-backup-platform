@@ -255,10 +255,24 @@ imap tls://0.0.0.0:993 {
     print("OK: Container started")
     print()
     
-    # Step 7: Wait for container to be ready
+    # Step 7: Wait for container to be ready and database to be created
     print("[Step 7/9] Waiting for container to initialize...")
-    print("Waiting 10 seconds...")
-    time.sleep(10)
+    print("Waiting for database file to be created...")
+    db_path = Path("maddy_data/mail.db")
+    max_wait = 30
+    waited = 0
+    while waited < max_wait:
+        if db_path.exists():
+            # 再等待几秒确保数据库完全初始化
+            time.sleep(5)
+            print(f"OK: Database file found after {waited + 5} seconds")
+            break
+        time.sleep(1)
+        waited += 1
+        if waited % 5 == 0:
+            print(f"  Waiting... ({waited}s)")
+    else:
+        print("WARNING: Database file not found after 30 seconds, continuing anyway...")
     print()
     
     # Verify container is running
@@ -355,7 +369,57 @@ imap tls://0.0.0.0:993 {
                     print(f"  INFO: User already in passwd file")
                 print()
             
+            # Step 8b: 为所有用户创建/修复 Sent 文件夹（确保所有用户都有 Sent 文件夹）
+            print()
+            print("[Step 8b/9] Ensuring Sent folders exist for all users...")
+            sent_count = 0
+            fixed_count = 0
+            
+            # 获取数据库中所有用户（不仅仅是刚创建的用户）
+            cursor.execute("SELECT id, username FROM users")
+            all_users = cursor.fetchall()
+            
+            for user_id, username in all_users:
+                cursor.execute("SELECT id, specialuse, uidvalidity FROM mboxes WHERE uid = ? AND name = 'Sent'", (user_id,))
+                sent_mbox = cursor.fetchone()
+                
+                if not sent_mbox:
+                    # 创建 Sent 文件夹
+                    uidvalidity = int(time_module.time())
+                    cursor.execute("""
+                        INSERT INTO mboxes (uid, name, sub, mark, msgsizelimit, uidnext, uidvalidity, specialuse, msgsCount)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, (user_id, "Sent", 0, 0, 0, 1, uidvalidity, "\\Sent", 0))
+                    sent_count += 1
+                    print(f"  OK: Sent folder created for {username}")
+                else:
+                    # 检查并修复现有 Sent 文件夹的配置
+                    mbox_id, specialuse, uidvalidity = sent_mbox
+                    needs_fix = False
+                    
+                    if specialuse != "\\Sent":
+                        cursor.execute("UPDATE mboxes SET specialuse = ? WHERE id = ?", ("\\Sent", mbox_id))
+                        needs_fix = True
+                    
+                    if not uidvalidity or uidvalidity == 0:
+                        uidvalidity = int(time_module.time())
+                        cursor.execute("UPDATE mboxes SET uidvalidity = ? WHERE id = ?", (uidvalidity, mbox_id))
+                        needs_fix = True
+                    
+                    if needs_fix:
+                        fixed_count += 1
+                        print(f"  OK: Sent folder fixed for {username}")
+            
+            if sent_count > 0 or fixed_count > 0:
+                if sent_count > 0:
+                    print(f"OK: Created {sent_count} Sent folders")
+                if fixed_count > 0:
+                    print(f"OK: Fixed {fixed_count} Sent folders")
+            else:
+                print("OK: All Sent folders already exist and are properly configured")
+            
             # compressAlgo 和 uidnext 已在 Step 5b 修复（容器停止时）
+            # 提交所有更改（包括用户创建和 Sent 文件夹创建/修复）
             conn.commit()
             conn.close()
             
@@ -367,30 +431,53 @@ imap tls://0.0.0.0:993 {
             success_count = len(users)
             print(f"OK: All {len(users)} users created/verified")
             
-            # Step 8b: 为所有用户创建 Sent 文件夹
+            # Step 8c: 通过 IMAP 创建/验证 Sent 文件夹（确保 Maddy 识别）
             print()
-            print("[Step 8b/9] Creating Sent folders for all users...")
-            sent_count = 0
-            for username in users:
-                cursor.execute("SELECT id FROM users WHERE username = ?", (username,))
-                user_row = cursor.fetchone()
-                if user_row:
-                    user_id = user_row[0]
-                    cursor.execute("SELECT id FROM mboxes WHERE uid = ? AND name = 'Sent'", (user_id,))
-                    if not cursor.fetchone():
-                        uidvalidity = int(time_module.time())
-                        cursor.execute("""
-                            INSERT INTO mboxes (uid, name, sub, mark, msgsizelimit, uidnext, uidvalidity, specialuse, msgsCount)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """, (user_id, "Sent", 0, 0, 0, 1, uidvalidity, "\\Sent", 0))
-                        sent_count += 1
-                        print(f"  OK: Sent folder created for {username}")
-            if sent_count > 0:
-                conn.commit()
-                print(f"OK: Created {sent_count} Sent folders")
-            else:
-                print("OK: All Sent folders already exist")
-            conn.close()
+            print("[Step 8c/9] Creating/verifying Sent folders via IMAP...")
+            try:
+                import ssl
+                import imaplib
+                context = ssl.create_default_context()
+                context.check_hostname = False
+                context.verify_mode = ssl.CERT_NONE
+                
+                verified_count = 0
+                for username in users:
+                    try:
+                        with imaplib.IMAP4_SSL("localhost", 993, ssl_context=context, timeout=5) as mail:
+                            mail.login(username, password)
+                            try:
+                                status, data = mail.select("Sent")
+                                if status == 'OK':
+                                    verified_count += 1
+                                    print(f"  OK: {username} - Sent folder accessible")
+                                else:
+                                    # 如果选择失败，尝试通过 IMAP 创建
+                                    print(f"  INFO: {username} - Creating Sent folder via IMAP...")
+                                    result = mail.create("Sent")
+                                    if result[0] == 'OK':
+                                        verified_count += 1
+                                        print(f"  OK: {username} - Sent folder created via IMAP")
+                                    else:
+                                        print(f"  WARNING: {username} - IMAP create failed: {result}")
+                            except Exception as e:
+                                # 如果选择失败，尝试创建
+                                try:
+                                    result = mail.create("Sent")
+                                    if result[0] == 'OK':
+                                        verified_count += 1
+                                        print(f"  OK: {username} - Sent folder created via IMAP")
+                                    else:
+                                        print(f"  WARNING: {username} - IMAP create failed: {result}")
+                                except Exception as e2:
+                                    print(f"  WARNING: {username} - IMAP operation failed: {str(e2)[:50]}")
+                    except Exception as e:
+                        print(f"  WARNING: {username} - IMAP connection failed: {str(e)[:50]}")
+                
+                if verified_count > 0:
+                    print(f"OK: {verified_count}/{len(users)} users' Sent folders are accessible")
+            except Exception as e:
+                print(f"WARNING: IMAP verification skipped: {e}")
     except ImportError:
         print("WARNING: sqlite3 not available, using fallback method")
         # Fallback to old method
