@@ -171,44 +171,81 @@ class RestoreService:
                         error_messages.append(msg)
                         return None
 
-                def append_with_retry(username: str, mailbox: str, mail_bytes: bytes):
+                def append_with_retry(username: str, mailbox: str, mail_bytes: bytes, allow_fallback=True):
                     """
                     对 APPEND 做一次自动重试，处理偶发的 EOF（unexpected response: b''）。
+                    
+                    Args:
+                        username: 用户名
+                        mailbox: 目标邮箱文件夹
+                        mail_bytes: 邮件数据
+                        allow_fallback: 如果选择文件夹失败，是否允许回退到 INBOX（默认 True）
+                                        对于 Sent 等特殊文件夹，应设置为 False 以避免错误恢复
                     """
                     client = get_or_create_client(username)
                     if not client:
                         return False, f"无法连接 IMAP 用户: {username}"
-                    try:
-                        # 每次 APPEND 前都选择目标邮箱文件夹
+                    
+                    def try_select_and_append(client_obj, target_mailbox):
+                        """尝试选择文件夹并追加邮件，返回实际使用的邮箱名称"""
+                        actual_mailbox = target_mailbox
                         try:
-                            client.select(mailbox)
-                        except Exception:
-                            # 选择失败时退回 INBOX，避免整个恢复失败
-                            mailbox_fallback = "INBOX"
-                            try:
-                                client.select(mailbox_fallback)
-                                mailbox = mailbox_fallback
-                            except Exception:
-                                pass
-                        client.append(mailbox, None, None, mail_bytes)
+                            client_obj.select(actual_mailbox)
+                        except Exception as select_err:
+                            # 如果文件夹不存在，尝试创建它（仅对 Sent 等特殊文件夹）
+                            if actual_mailbox.upper() in ("SENT", "\\SENT"):
+                                # 检查是否是文件夹不存在的错误
+                                err_str = str(select_err).lower()
+                                if "does not exist" in err_str or "no such" in err_str or "not found" in err_str:
+                                    try:
+                                        # 尝试创建 Sent 文件夹
+                                        client_obj.create(actual_mailbox)
+                                        client_obj.select(actual_mailbox)
+                                    except Exception as create_err:
+                                        if allow_fallback:
+                                            # 允许回退时，尝试使用 INBOX
+                                            try:
+                                                client_obj.select("INBOX")
+                                                actual_mailbox = "INBOX"
+                                            except Exception:
+                                                raise select_err  # 如果回退也失败，抛出原始错误
+                                        else:
+                                            # 不允许回退，直接报错
+                                            raise Exception(f"无法选择或创建文件夹 {target_mailbox}: {select_err}, 创建尝试: {create_err}")
+                                elif not allow_fallback:
+                                    # 不允许回退，直接报错
+                                    raise select_err
+                                else:
+                                    # 允许回退，尝试使用 INBOX
+                                    try:
+                                        client_obj.select("INBOX")
+                                        actual_mailbox = "INBOX"
+                                    except Exception:
+                                        raise select_err
+                            elif allow_fallback:
+                                # 对于其他文件夹，如果允许回退，尝试使用 INBOX
+                                try:
+                                    client_obj.select("INBOX")
+                                    actual_mailbox = "INBOX"
+                                except Exception:
+                                    raise select_err
+                            else:
+                                # 不允许回退，直接报错
+                                raise select_err
+                        
+                        # 追加邮件
+                        client_obj.append(actual_mailbox, None, None, mail_bytes)
                         return True, None
+                    
+                    try:
+                        return try_select_and_append(client, mailbox)
                     except (imaplib.IMAP4.abort, imaplib.IMAP4.error, OSError, EOFError) as e:
                         # 典型：unexpected response: b''（服务器断开）
                         client2 = get_or_create_client(username, force_reconnect=True)
                         if not client2:
                             return False, f"IMAP 重连失败: {username}, 原因: {e}"
                         try:
-                            try:
-                                client2.select(mailbox)
-                            except Exception:
-                                mailbox_fallback = "INBOX"
-                                try:
-                                    client2.select(mailbox_fallback)
-                                    mailbox = mailbox_fallback
-                                except Exception:
-                                    pass
-                            client2.append(mailbox, None, None, mail_bytes)
-                            return True, None
+                            return try_select_and_append(client2, mailbox)
                         except Exception as e2:
                             return False, f"IMAP APPEND 失败: {username}, 原因: {e2}"
 
@@ -279,13 +316,16 @@ class RestoreService:
                         # 恢复到原始邮箱文件夹（默认 INBOX；Sent 文件夹名在 Maddy 中即 "Sent"）
                         if folder_upper in ("INBOX",):
                             target_mailbox = "INBOX"
+                            allow_fallback = True  # INBOX 邮件允许回退
                         elif folder_upper in ("SENT", "\\SENT"):
                             target_mailbox = "Sent"
+                            allow_fallback = False  # Sent 邮件不允许回退到 INBOX，避免重复
                         else:
                             # 其他文件夹暂不区分，统一回退到 INBOX，避免失败
                             target_mailbox = "INBOX"
+                            allow_fallback = True
 
-                        ok, err = append_with_retry(target_user, target_mailbox, decrypted_data)
+                        ok, err = append_with_retry(target_user, target_mailbox, decrypted_data, allow_fallback=allow_fallback)
                         if not ok:
                             failed_count += 1
                             error_messages.append(f"恢复邮件失败 (ID: {mail_index.id}): {err}")
