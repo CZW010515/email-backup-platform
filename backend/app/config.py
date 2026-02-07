@@ -40,6 +40,17 @@ class Config:
     )
     BACKUP_SCHEDULE = os.environ.get("BACKUP_SCHEDULE") or "0 2 * * *"  # 每天凌晨2点
 
+    # 备份模式控制：当本地存在 maddy_data(mail.db/messages) 时，默认会走“数据库模式”。
+    # 数据库模式目前无法区分邮箱文件夹（Sent/INBOX），会把 folder 统一标记为 INBOX。
+    # 若需要正确备份/恢复已发送，请强制走 IMAP 模式。
+    FORCE_IMAP_BACKUP = os.environ.get("FORCE_IMAP_BACKUP", "true").lower() == "true"
+
+    # 多账号 IMAP 备份：用逗号分隔，例如: test@localhost,user1@localhost
+    _backup_users_raw = os.environ.get("BACKUP_IMAP_USERS", "").strip()
+    BACKUP_IMAP_USERS = [u.strip() for u in _backup_users_raw.split(",") if u.strip()] or [
+        os.environ.get("MADDY_USER") or "test@localhost"
+    ]
+
     # S/MIME 加密配置（第二套证书：用于邮件内容加密，放在项目根目录 certs/）
     _certs_dir = os.path.abspath(os.path.join(basedir, "..", "..", "certs"))
     SMIME_CERT_PATH = os.environ.get("SMIME_CERT_PATH") or os.path.join(_certs_dir, "cert.pem")

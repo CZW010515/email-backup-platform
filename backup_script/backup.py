@@ -87,6 +87,121 @@ class MailBackup:
             except Exception:
                 pass
 
+    def _list_folders(self):
+        """列出 IMAP 文件夹（返回 list of raw LIST lines as str）"""
+        if not self.mail:
+            return []
+        try:
+            status, data = self.mail.list()
+            if status != "OK" or not data:
+                return []
+            lines = []
+            for item in data:
+                if not item:
+                    continue
+                if isinstance(item, bytes):
+                    try:
+                        lines.append(item.decode("utf-8", errors="ignore"))
+                    except Exception:
+                        lines.append(str(item))
+                else:
+                    lines.append(str(item))
+            return lines
+        except Exception:
+            return []
+
+    def parse_mail_in_folder(self, folder, mail_id):
+        """在指定 folder 中拉取并解析邮件（确保不会从错误文件夹 fetch）"""
+        if not self.mail:
+            return None
+        try:
+            status, _ = self.mail.select(folder)
+            if status != "OK":
+                print(f"选择邮箱文件夹失败: {folder} ({status})，无法解析该文件夹邮件")
+                return None
+        except Exception as e:
+            print(f"选择邮箱文件夹异常: {folder}, {e}")
+            return None
+
+        mail_info = self.parse_mail(mail_id)
+        if mail_info:
+            mail_info["folder"] = folder
+        return mail_info
+
+    def _extract_folder_name_from_list_line(self, line: str):
+        """从 LIST 行中解析出 mailbox 名称（尽量兼容不同 IMAP 服务器输出）"""
+        if not line:
+            return None
+        try:
+            # 常见格式：(<flags>) "/" "INBOX" 或 (<flags>) "/" INBOX
+            parts = line.split(' ')  # 保守解析
+            if not parts:
+                return None
+            # mailbox 通常是最后一段，且可能带引号
+            mailbox = parts[-1].strip()
+            if mailbox.startswith('"') and mailbox.endswith('"') and len(mailbox) >= 2:
+                mailbox = mailbox[1:-1]
+            return mailbox.strip() or None
+        except Exception:
+            return None
+
+    def _is_sent_list_line(self, line: str):
+        """判断 LIST 行是否指向 Sent 文件夹（优先 special-use: \\Sent）"""
+        if not line:
+            return False
+        upper = line.upper()
+        if "\\SENT" in upper:
+            return True
+        name = (self._extract_folder_name_from_list_line(line) or "").strip().upper()
+        # 兼容常见名称
+        if name in ("SENT", "SENTMESSAGES", "SENT-MESSAGES"):
+            return True
+        if "SENT" == name.replace(" ", ""):
+            return True
+        if "SENT" in name and ("MESSAGE" in name or "MAIL" in name):
+            return True
+        # 中文客户端/服务器常见命名
+        if "已发送" in (self._extract_folder_name_from_list_line(line) or ""):
+            return True
+        return False
+
+    def _discover_sent_folder(self):
+        """发现服务器上真实的 Sent 文件夹名称；找不到则返回 None"""
+        lines = self._list_folders()
+        if lines:
+            try:
+                print("[IMAP] LIST folders:")
+                for l in lines:
+                    print(f"[IMAP]   {l}")
+            except Exception:
+                pass
+
+        # 1) 优先 special-use: \Sent
+        for line in lines:
+            if self._is_sent_list_line(line):
+                sent = self._extract_folder_name_from_list_line(line)
+                if sent:
+                    print(f"[IMAP] Discovered Sent folder: {sent}")
+                    return sent
+
+        # 2) fallback：从所有 mailbox 名称里做更强匹配（避免服务器不返回 \Sent）
+        candidates = []
+        for line in lines:
+            name = (self._extract_folder_name_from_list_line(line) or "").strip()
+            if not name:
+                continue
+            u = name.upper()
+            if "SENT" in u or "已发送" in name or "发件箱" in name:
+                candidates.append(name)
+
+        if candidates:
+            chosen = candidates[0]
+            print(f"[IMAP] Discovered Sent folder (fallback): {chosen}")
+            return chosen
+
+        print("[IMAP] Discovered Sent folder: <none>")
+        return None
+
     def _normalize_datetime_utc_naive(self, dt):
         """
         将 datetime 统一为 **UTC 的 naive datetime**，避免出现
@@ -115,6 +230,32 @@ class MailBackup:
             else:
                 # 如果没有备份记录，返回7天前（首次备份）
                 return datetime.utcnow() - timedelta(days=7)
+
+    def _fetch_candidate_ids(self, folder: str, since_date: datetime | None, rollback_days: int = 3):
+        """使用宽松窗口从服务器取候选 ID 列表（SINCE 仅按天，需回退几天避免漏检）"""
+        if not self.mail:
+            return []
+        try:
+            status, _ = self.mail.select(folder)
+            if status != "OK":
+                print(f"选择邮箱文件夹失败: {folder} ({status})，跳过该文件夹")
+                return []
+
+            if since_date:
+                widened = since_date - timedelta(days=rollback_days)
+                date_str = widened.strftime("%d-%b-%Y")
+                search_criteria = f'(SINCE "{date_str}")'
+            else:
+                search_criteria = "ALL"
+
+            status, messages = self.mail.search(None, search_criteria)
+            if status != "OK":
+                print(f"搜索邮件失败: {status}")
+                return []
+            return messages[0].split()
+        except Exception as e:
+            print(f"获取邮件列表失败: {str(e)}")
+            return []
 
     def fetch_new_mails(self, since_date=None, folder="INBOX"):
         """
@@ -370,12 +511,14 @@ class MailBackup:
                     if not self.connect():
                         return (None, "failed", "连接邮件服务器失败")
 
-                    imap_folders = ["INBOX", "Sent"]
+                    sent_folder = self._discover_sent_folder()
+                    imap_folders = ["INBOX"] + ([sent_folder] if sent_folder else ["Sent"])
                     folder_mail_ids = {}
                     total_ids = 0
                     for folder in imap_folders:
                         try:
-                            ids = self.fetch_new_mails(since_date=last_backup_time, folder=folder)
+                            # 先用宽松窗口获取候选，再本地按 last_backup_time 精确过滤
+                            ids = self._fetch_candidate_ids(folder=folder, since_date=last_backup_time, rollback_days=3)
                             if ids:
                                 folder_mail_ids[folder] = ids
                                 total_ids += len(ids)
@@ -423,12 +566,28 @@ class MailBackup:
                 else:
                     # IMAP 模式：需要解析每封邮件，并记录所属文件夹
                     mail_items = []
+                    seen_mail_unique_ids = set()
                     for folder, ids in folder_mail_ids.items():
                         for mail_id in ids:
-                            mail_info = self.parse_mail(mail_id)
+                            mail_info = self.parse_mail_in_folder(folder, mail_id)
                             if mail_info:
-                                mail_info["folder"] = folder
+                                # 用备份时间精确过滤，避免 IMAP SINCE 漏检/误检
+                                mail_dt = mail_info.get("mail_date")
+                                if last_backup_time and mail_dt and mail_dt <= last_backup_time:
+                                    continue
+                                # 去重：同一封邮件可能在不同文件夹/重复读取时出现
+                                mu = mail_info.get("mail_id")
+                                if mu and mu in seen_mail_unique_ids:
+                                    continue
+                                if mu:
+                                    seen_mail_unique_ids.add(mu)
                                 mail_items.append(mail_info)
+
+                    if not mail_items:
+                        print(no_new_mails_msg)
+                        if not self.use_database_mode:
+                            self.disconnect()
+                        return (None, "no_new_mails", no_new_mails_msg)
 
                 for mail_info in mail_items:
                     try:

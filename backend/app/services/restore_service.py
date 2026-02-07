@@ -68,6 +68,75 @@ class RestoreService:
         ctx.verify_mode = ssl.CERT_NONE
         return ctx
 
+    def _decode_list_lines(self, data):
+        """将 IMAP LIST 返回结果规范化为字符串列表"""
+        if not data:
+            return []
+        lines = []
+        for item in data:
+            if not item:
+                continue
+            if isinstance(item, bytes):
+                try:
+                    lines.append(item.decode("utf-8", errors="ignore"))
+                except Exception:
+                    lines.append(str(item))
+            else:
+                lines.append(str(item))
+        return lines
+
+    def _extract_mailbox_from_list_line(self, line: str):
+        """从 LIST 行中解析 mailbox 名称"""
+        if not line:
+            return None
+        try:
+            parts = line.split(' ')
+            if not parts:
+                return None
+            mailbox = parts[-1].strip()
+            if mailbox.startswith('"') and mailbox.endswith('"') and len(mailbox) >= 2:
+                mailbox = mailbox[1:-1]
+            return mailbox.strip() or None
+        except Exception:
+            return None
+
+    def _is_sent_folder_name(self, folder_name: str):
+        """判断给定 folder 名称是否属于 Sent（尽量覆盖层级命名 / 本地化）"""
+        if not folder_name:
+            return False
+        s = folder_name.strip()
+        u = s.upper()
+        if u in ("SENT", "SENT MESSAGES", "SENTMESSAGES", "SENT-MESSAGES"):
+            return True
+        if "\\SENT" in u:
+            return True
+        # 支持层级命名，例如 INBOX.Sent / [Gmail]/Sent Mail 等
+        if "SENT" in u and (u.endswith("SENT") or "SENT" in u):
+            return True
+        if "已发送" in s or "发件箱" in s:
+            return True
+        return False
+
+    def _discover_sent_mailbox_for_client(self, client):
+        """在指定 IMAP client 上发现真实的 Sent mailbox 名称，找不到返回 None"""
+        try:
+            status, data = client.list()
+            if status != "OK":
+                return None
+            for line in self._decode_list_lines(data):
+                upper = line.upper()
+                # 优先 special-use: \Sent
+                if "\\SENT" in upper:
+                    return self._extract_mailbox_from_list_line(line)
+            # 再退化到名称匹配
+            for line in self._decode_list_lines(data):
+                name = self._extract_mailbox_from_list_line(line)
+                if self._is_sent_folder_name(name or ""):
+                    return name
+        except Exception:
+            return None
+        return None
+
     def connect(self):
         """连接邮件服务器"""
         try:
@@ -136,6 +205,7 @@ class RestoreService:
                 # IMAP模式：通过 IMAP APPEND 恢复，并尽量按原收件人恢复到对应账号的 INBOX
                 # 约定：所有本地账户使用同一恢复密码（MADDY_PASSWORD），见 Config.MADDY_PASSWORD。
                 imap_clients = {}
+                sent_mailboxes = {}
 
                 def get_or_create_client(username: str, force_reconnect: bool = False):
                     """
@@ -193,7 +263,7 @@ class RestoreService:
                             client_obj.select(actual_mailbox)
                         except Exception as select_err:
                             # 如果文件夹不存在，尝试创建它（仅对 Sent 等特殊文件夹）
-                            if actual_mailbox.upper() in ("SENT", "\\SENT"):
+                            if self._is_sent_folder_name(actual_mailbox) or actual_mailbox.upper() in ("SENT", "\\SENT"):
                                 # 检查是否是文件夹不存在的错误
                                 err_str = str(select_err).lower()
                                 if "does not exist" in err_str or "no such" in err_str or "not found" in err_str:
@@ -276,14 +346,21 @@ class RestoreService:
                         fallback_recipient = (mail_index.recipient or "")
                         fallback_sender = (mail_index.sender or "")
 
-                        # 根据邮件来源/去向和原始文件夹决定“要恢复到哪个账号”
+                        # 根据邮件来源/去向和原始文件夹决定"要恢复到哪个账号"
                         # - 普通邮件（INBOX）：按收件人（Delivered-To / To / 备份时记录的 recipient）恢复
                         # - 发件箱邮件（Sent）：按发件人（From / 备份时记录的 sender）恢复到对应账号的 Sent
                         folder = (getattr(mail_index, "folder", None) or "INBOX").strip()
                         folder_upper = folder.upper()
+                        
+                        # 调试信息：打印原始文件夹信息
+                        print(f"[恢复] 邮件 ID: {mail_index.id}, 原始文件夹: '{folder}' (upper: '{folder_upper}'), From: {from_header}, To: {to_header}, Sender: {fallback_sender}, Recipient: {fallback_recipient}")
 
-                        if folder_upper in ("SENT", "\\SENT"):
-                            # Sent 邮件：优先解析发件人邮箱
+                        # 检查是否是 Sent 邮件（支持多种可能的 Sent 文件夹名称）
+                        is_sent_mail = self._is_sent_folder_name(folder) or ("\\SENT" in folder_upper)
+                        
+                        if is_sent_mail:
+                            # Sent 邮件：必须恢复到发送者的 Sent 文件夹
+                            # 优先使用邮件头中的 From，然后是备份时记录的 sender
                             sender_email = ""
                             if from_header.strip():
                                 parsed = getaddresses([from_header])
@@ -293,9 +370,32 @@ class RestoreService:
                                 parsed = getaddresses([fallback_sender])
                                 if parsed and parsed[0][1]:
                                     sender_email = parsed[0][1].strip()
-                            target_user = sender_email or self.user
+                            
+                            if not sender_email:
+                                # 如果无法确定发件人，跳过这封邮件并记录错误
+                                failed_count += 1
+                                error_messages.append(f"恢复 Sent 邮件失败 (ID: {mail_index.id}): 无法确定发件人")
+                                print(f"[恢复] 错误: Sent 邮件无法确定发件人，跳过")
+                                continue
+                            
+                            target_user = sender_email
+                            if target_user not in sent_mailboxes:
+                                client_for_user = get_or_create_client(target_user)
+                                sent_mailboxes[target_user] = self._discover_sent_mailbox_for_client(client_for_user) if client_for_user else None
+                            discovered = (sent_mailboxes.get(target_user) or "").strip()
+                            if not discovered:
+                                failed_count += 1
+                                error_messages.append(
+                                    f"恢复 Sent 邮件失败 (ID: {mail_index.id}): 无法发现目标账号 {target_user} 的 Sent 文件夹"
+                                )
+                                print(f"[恢复] 错误: 无法发现 {target_user} 的 Sent 文件夹，跳过")
+                                continue
+                            target_mailbox = discovered
+                            allow_fallback = False
+                            print(f"[恢复] Sent 邮件: 恢复到 {target_user} 的 {target_mailbox} 文件夹")
                         else:
-                            # INBOX 等其他文件夹：按收件人恢复
+                            # INBOX 等其他文件夹：按收件人恢复到 INBOX
+                            # 重要：INBOX 邮件必须恢复到收件人，不能恢复到发件人
                             user_email = ""
                             if delivered_to.strip():
                                 parsed = getaddresses([delivered_to])
@@ -310,20 +410,18 @@ class RestoreService:
                                 parsed = getaddresses([fallback_recipient])
                                 if parsed and parsed[0][1]:
                                     user_email = parsed[0][1].strip()
-                            # 如果无法确定收件人，就回退到当前配置的 MADDY_USER
-                            target_user = user_email or self.user
-
-                        # 恢复到原始邮箱文件夹（默认 INBOX；Sent 文件夹名在 Maddy 中即 "Sent"）
-                        if folder_upper in ("INBOX",):
-                            target_mailbox = "INBOX"
-                            allow_fallback = True  # INBOX 邮件允许回退
-                        elif folder_upper in ("SENT", "\\SENT"):
-                            target_mailbox = "Sent"
-                            allow_fallback = False  # Sent 邮件不允许回退到 INBOX，避免重复
-                        else:
-                            # 其他文件夹暂不区分，统一回退到 INBOX，避免失败
+                            
+                            if not user_email:
+                                # 如果无法确定收件人，跳过这封邮件并记录错误
+                                failed_count += 1
+                                error_messages.append(f"恢复 INBOX 邮件失败 (ID: {mail_index.id}): 无法确定收件人")
+                                print(f"[恢复] 错误: INBOX 邮件无法确定收件人，跳过")
+                                continue
+                            
+                            target_user = user_email
                             target_mailbox = "INBOX"
                             allow_fallback = True
+                            print(f"[恢复] INBOX 邮件: 恢复到 {target_user} 的 {target_mailbox} 文件夹")
 
                         ok, err = append_with_retry(target_user, target_mailbox, decrypted_data, allow_fallback=allow_fallback)
                         if not ok:

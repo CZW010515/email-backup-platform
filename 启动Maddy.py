@@ -225,6 +225,9 @@ imap tls://0.0.0.0:993 {
     print("[Step 5c/9] Updating passwd file with fresh hashes...")
     users = ["test@localhost", "user1@localhost", "user2@localhost", "user3@localhost"]
     password = "test123"
+    # 为后端/备份脚本准备默认环境变量（同进程或同终端启动时会生效）
+    os.environ.setdefault("FORCE_IMAP_BACKUP", "true")
+    os.environ.setdefault("BACKUP_IMAP_USERS", ",".join(users))
     passwd_file = Path("maddy_data/passwd")
     Path("maddy_data").mkdir(exist_ok=True)
     passwd_lines = []
