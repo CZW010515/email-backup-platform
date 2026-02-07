@@ -475,13 +475,16 @@ class MailBackup:
             traceback.print_exc()
             return []
 
-    def backup_mails(self, backup_storage_path, encrypt=True):
+    def backup_mails(self, backup_storage_path, encrypt=True, existing_backup_record_id=None, existing_backup_dir=None, last_backup_time_override=None):
         """
         执行备份
 
         Args:
             backup_storage_path: 备份存储路径
             encrypt: 是否加密
+            existing_backup_record_id: 已存在的备份记录ID（如果提供，将使用现有记录而不是创建新的）
+            existing_backup_dir: 已存在的备份目录（如果提供，将使用现有目录而不是创建新的）
+            last_backup_time_override: 覆盖上次备份时间（用于多用户备份时共享同一个时间点）
 
         Returns:
             tuple: (backup_id, status, message)
@@ -495,7 +498,10 @@ class MailBackup:
         with app.app_context():
             try:
                 # 获取上次备份时间
-                last_backup_time = self.get_last_backup_time()
+                if last_backup_time_override is not None:
+                    last_backup_time = last_backup_time_override
+                else:
+                    last_backup_time = self.get_last_backup_time()
                 print(f"上次备份时间: {last_backup_time}")
 
                 # 选择备份方式
@@ -534,23 +540,32 @@ class MailBackup:
 
                     mail_list = None  # 将在循环中解析
 
-                # 创建备份目录
-                backup_time = datetime.utcnow()
-                backup_dir = os.path.join(
-                    backup_storage_path, backup_time.strftime("%Y%m%d_%H%M%S")
-                )
-                os.makedirs(backup_dir, exist_ok=True)
+                # 使用已存在的备份记录和目录，或创建新的
+                if existing_backup_record_id and existing_backup_dir:
+                    # 使用已存在的备份记录
+                    backup_record = BackupRecord.query.get(existing_backup_record_id)
+                    if not backup_record:
+                        return (None, "failed", f"备份记录 {existing_backup_record_id} 不存在")
+                    backup_dir = existing_backup_dir
+                    print(f"使用已存在的备份记录 ID: {existing_backup_record_id}, 目录: {backup_dir}")
+                else:
+                    # 创建新的备份目录和记录
+                    backup_time = datetime.utcnow()
+                    backup_dir = os.path.join(
+                        backup_storage_path, backup_time.strftime("%Y%m%d_%H%M%S")
+                    )
+                    os.makedirs(backup_dir, exist_ok=True)
 
-                # 创建备份记录
-                backup_record = BackupRecord(
-                    backup_time=backup_time,
-                    backup_path=backup_dir,
-                    mail_count=0,
-                    backup_size=0,
-                    status="processing",
-                )
-                db.session.add(backup_record)
-                db.session.flush()  # 获取ID
+                    # 创建备份记录
+                    backup_record = BackupRecord(
+                        backup_time=backup_time,
+                        backup_path=backup_dir,
+                        mail_count=0,
+                        backup_size=0,
+                        status="processing",
+                    )
+                    db.session.add(backup_record)
+                    db.session.flush()  # 获取ID
 
                 # 备份每封邮件
                 total_size = 0
@@ -632,13 +647,27 @@ class MailBackup:
                         error_messages.append(msg)
                         continue
 
-                # 更新备份记录
-                backup_record.mail_count = success_count
-                backup_record.backup_size = total_size
-                backup_record.status = "success" if success_count > 0 else "failed"
-                backup_record.encryption_method = "S/MIME" if actual_encrypt else "none"
-                if error_messages:
-                    backup_record.error_message = "\n".join(error_messages[:10])  # 最多保留10条
+                # 更新备份记录（累加邮件数量和大小，如果使用共享记录）
+                if existing_backup_record_id:
+                    # 累加到现有记录
+                    backup_record.mail_count += success_count
+                    backup_record.backup_size += total_size
+                    # 只有在有邮件时才更新状态为成功
+                    if success_count > 0:
+                        backup_record.status = "success"
+                    backup_record.encryption_method = "S/MIME" if actual_encrypt else "none"
+                    if error_messages:
+                        existing_errors = backup_record.error_message or ""
+                        new_errors = "\n".join(error_messages[:10])
+                        backup_record.error_message = (existing_errors + "\n" + new_errors).strip()[:1000]  # 限制总长度
+                else:
+                    # 新记录，直接设置
+                    backup_record.mail_count = success_count
+                    backup_record.backup_size = total_size
+                    backup_record.status = "success" if success_count > 0 else "failed"
+                    backup_record.encryption_method = "S/MIME" if actual_encrypt else "none"
+                    if error_messages:
+                        backup_record.error_message = "\n".join(error_messages[:10])  # 最多保留10条
 
                 db.session.commit()
 

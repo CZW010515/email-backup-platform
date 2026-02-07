@@ -46,10 +46,42 @@ class Config:
     FORCE_IMAP_BACKUP = os.environ.get("FORCE_IMAP_BACKUP", "true").lower() == "true"
 
     # 多账号 IMAP 备份：用逗号分隔，例如: test@localhost,user1@localhost
+    # 如果环境变量未设置，自动从 maddy_data/passwd 文件读取所有用户
     _backup_users_raw = os.environ.get("BACKUP_IMAP_USERS", "").strip()
-    BACKUP_IMAP_USERS = [u.strip() for u in _backup_users_raw.split(",") if u.strip()] or [
-        os.environ.get("MADDY_USER") or "test@localhost"
-    ]
+    if _backup_users_raw:
+        # 从环境变量读取
+        BACKUP_IMAP_USERS = [u.strip() for u in _backup_users_raw.split(",") if u.strip()]
+    else:
+        # 尝试从 passwd 文件自动发现所有用户
+        _passwd_path = os.path.abspath(os.path.join(basedir, "..", "..", "maddy_data", "passwd"))
+        _users_from_passwd = []
+        if os.path.exists(_passwd_path):
+            try:
+                with open(_passwd_path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        line = line.strip()
+                        if line and not line.startswith("#"):
+                            # passwd 格式: username:bcrypt:hash
+                            parts = line.split(":", 1)
+                            if parts:
+                                username = parts[0].strip()
+                                if username:
+                                    _users_from_passwd.append(username)
+            except Exception as e:
+                # 调试：输出错误信息
+                import sys
+                print(f"[Config] 读取 passwd 文件失败: {e}", file=sys.stderr)
+        
+        if _users_from_passwd:
+            BACKUP_IMAP_USERS = _users_from_passwd
+            # 调试：输出加载的用户列表
+            import sys
+            print(f"[Config] 从 passwd 文件加载了 {len(_users_from_passwd)} 个用户: {_users_from_passwd}", file=sys.stderr)
+        else:
+            # 最后回退到默认用户
+            BACKUP_IMAP_USERS = [os.environ.get("MADDY_USER") or "test@localhost"]
+            import sys
+            print(f"[Config] 使用默认用户: {BACKUP_IMAP_USERS}", file=sys.stderr)
 
     # S/MIME 加密配置（第二套证书：用于邮件内容加密，放在项目根目录 certs/）
     _certs_dir = os.path.abspath(os.path.join(basedir, "..", "..", "certs"))
