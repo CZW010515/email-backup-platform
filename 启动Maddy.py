@@ -366,6 +366,31 @@ imap tls://0.0.0.0:993 {
             
             success_count = len(users)
             print(f"OK: All {len(users)} users created/verified")
+            
+            # Step 8b: 为所有用户创建 Sent 文件夹
+            print()
+            print("[Step 8b/9] Creating Sent folders for all users...")
+            sent_count = 0
+            for username in users:
+                cursor.execute("SELECT id FROM users WHERE username = ?", (username,))
+                user_row = cursor.fetchone()
+                if user_row:
+                    user_id = user_row[0]
+                    cursor.execute("SELECT id FROM mboxes WHERE uid = ? AND name = 'Sent'", (user_id,))
+                    if not cursor.fetchone():
+                        uidvalidity = int(time_module.time())
+                        cursor.execute("""
+                            INSERT INTO mboxes (uid, name, sub, mark, msgsizelimit, uidnext, uidvalidity, specialuse, msgsCount)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, (user_id, "Sent", 0, 0, 0, 1, uidvalidity, "\\Sent", 0))
+                        sent_count += 1
+                        print(f"  OK: Sent folder created for {username}")
+            if sent_count > 0:
+                conn.commit()
+                print(f"OK: Created {sent_count} Sent folders")
+            else:
+                print("OK: All Sent folders already exist")
+            conn.close()
     except ImportError:
         print("WARNING: sqlite3 not available, using fallback method")
         # Fallback to old method
