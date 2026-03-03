@@ -6,9 +6,14 @@ services:
       - "465:465"  # SMTP TLS
       - "993:993"  # IMAP TLS
     volumes:
-      - ./maddy_data:/data
+      # 使用 Docker 命名卷存储 Maddy 数据，避免 Windows 绑定挂载导致的 SQLite 错误
+      - maddy_data:/data
     environment:
       - MADDY_HOSTNAME=localhost
       - MADDY_DOMAIN=localhost
     # Maddy will automatically use /data/maddy.conf
     restart: unless-stopped
+
+volumes:
+  # 命名卷：由 Docker 管理，避免 Windows 上 SQLite 'unable to open database file' 问题
+  maddy_data:

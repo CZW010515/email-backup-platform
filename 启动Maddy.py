@@ -238,10 +238,20 @@ imap tls://0.0.0.0:993 {
     print("OK: Passwd file updated (test123 for all test users)")
     print()
     
-    # Step 6: Start Maddy container
-    print("[Step 6/9] Starting Maddy container...")
-    current_dir = os.getcwd()
-    cmd = f'docker run -d --name maddy -p 465:465 -p 993:993 -v "{current_dir}/maddy_data:/data" -e MADDY_HOSTNAME=localhost -e MADDY_DOMAIN=localhost foxcpp/maddy:latest'
+    # Step 6: Ensure Docker named volume exists and start Maddy container
+    print("[Step 6/9] Ensuring Docker volume 'maddy_data' exists...")
+    # docker volume create 是幂等操作，已存在时不会报错
+    run_command("docker volume create maddy_data", check=False)
+    
+    print("[Step 6/9] Starting Maddy container (using named volume maddy_data:/data)...")
+    cmd = (
+        "docker run -d --name maddy "
+        "-p 465:465 -p 993:993 "
+        "-v maddy_data:/data "
+        "-e MADDY_HOSTNAME=localhost "
+        "-e MADDY_DOMAIN=localhost "
+        "foxcpp/maddy:latest"
+    )
     returncode, _, _ = run_command(cmd, check=False)
     if returncode != 0:
         print("ERROR: Failed to start Maddy container")
