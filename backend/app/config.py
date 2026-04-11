@@ -17,7 +17,7 @@ class Config:
     # 数据库配置
     SQLALCHEMY_DATABASE_URI = (
         os.environ.get("DATABASE_URL")
-        or "mysql+pymysql://root:20010515wei@localhost:3306/mail_backup?charset=utf8mb4"
+        or "mysql+pymysql://root:root@localhost:3306/mail_backup?charset=utf8mb4"
     )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ECHO = False  # 是否打印SQL语句
@@ -50,10 +50,14 @@ class Config:
     _backup_users_raw = os.environ.get("BACKUP_IMAP_USERS", "").strip()
     if _backup_users_raw:
         # 从环境变量读取
-        BACKUP_IMAP_USERS = [u.strip() for u in _backup_users_raw.split(",") if u.strip()]
+        BACKUP_IMAP_USERS = [
+            u.strip() for u in _backup_users_raw.split(",") if u.strip()
+        ]
     else:
         # 尝试从 passwd 文件自动发现所有用户
-        _passwd_path = os.path.abspath(os.path.join(basedir, "..", "..", "maddy_data", "passwd"))
+        _passwd_path = os.path.abspath(
+            os.path.join(basedir, "..", "..", "maddy_data", "passwd")
+        )
         _users_from_passwd = []
         if os.path.exists(_passwd_path):
             try:
@@ -70,23 +74,33 @@ class Config:
             except Exception as e:
                 # 调试：输出错误信息
                 import sys
+
                 print(f"[Config] 读取 passwd 文件失败: {e}", file=sys.stderr)
-        
+
         if _users_from_passwd:
             BACKUP_IMAP_USERS = _users_from_passwd
             # 调试：输出加载的用户列表
             import sys
-            print(f"[Config] 从 passwd 文件加载了 {len(_users_from_passwd)} 个用户: {_users_from_passwd}", file=sys.stderr)
+
+            print(
+                f"[Config] 从 passwd 文件加载了 {len(_users_from_passwd)} 个用户: {_users_from_passwd}",
+                file=sys.stderr,
+            )
         else:
             # 最后回退到默认用户
             BACKUP_IMAP_USERS = [os.environ.get("MADDY_USER") or "test@localhost"]
             import sys
+
             print(f"[Config] 使用默认用户: {BACKUP_IMAP_USERS}", file=sys.stderr)
 
     # S/MIME 加密配置（第二套证书：用于邮件内容加密，放在项目根目录 certs/）
     _certs_dir = os.path.abspath(os.path.join(basedir, "..", "..", "certs"))
-    SMIME_CERT_PATH = os.environ.get("SMIME_CERT_PATH") or os.path.join(_certs_dir, "cert.pem")
-    SMIME_KEY_PATH = os.environ.get("SMIME_KEY_PATH") or os.path.join(_certs_dir, "key.pem")
+    SMIME_CERT_PATH = os.environ.get("SMIME_CERT_PATH") or os.path.join(
+        _certs_dir, "cert.pem"
+    )
+    SMIME_KEY_PATH = os.environ.get("SMIME_KEY_PATH") or os.path.join(
+        _certs_dir, "key.pem"
+    )
 
     # 分页配置
     RECORDS_PER_PAGE = 20
