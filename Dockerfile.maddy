@@ -1,0 +1,8 @@
+FROM foxcpp/maddy:latest
+USER root
+RUN apk add --no-cache python3
+COPY maddy-docker-entrypoint.sh /usr/local/bin/maddy-docker-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/maddy-docker-entrypoint.sh \
+    && chmod +x /usr/local/bin/maddy-docker-entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/maddy-docker-entrypoint.sh"]
+USER root

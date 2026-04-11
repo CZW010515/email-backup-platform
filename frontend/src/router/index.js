@@ -4,6 +4,7 @@ import BackupRecords from '@/views/BackupRecords.vue'
 import BackupDetail from '@/views/BackupDetail.vue'
 import RestoreRecords from '@/views/RestoreRecords.vue'
 import Profile from '@/views/Profile.vue'
+import MailSecurity from '@/views/MailSecurity.vue'
 import Login from '@/views/Login.vue'
 
 const routes = [
@@ -36,6 +37,11 @@ const routes = [
     path: '/profile',
     name: 'Profile',
     component: Profile
+  },
+  {
+    path: '/mail-security',
+    name: 'MailSecurity',
+    component: MailSecurity
   }
 ]
 

@@ -11,22 +11,29 @@ import time
 from pathlib import Path
 import bcrypt
 
-def run_command(cmd, check=True, capture_output=False):
-    """Run a command and return the result"""
-    print(f"Running: {cmd}")
+def run_command(cmd, check=True, capture_output=False, cwd=None):
+    """Run a command; cwd 用于在项目根执行 docker build。"""
+    print(f"Running: {cmd}" + (f"  (cwd={cwd})" if cwd else ""))
     try:
         if capture_output:
-            result = subprocess.run(cmd, shell=True, check=check, 
-                                  capture_output=True, text=True)
+            result = subprocess.run(
+                cmd,
+                shell=True,
+                check=check,
+                capture_output=True,
+                text=True,
+                cwd=cwd,
+            )
             return result.returncode, result.stdout, result.stderr
         else:
-            result = subprocess.run(cmd, shell=True, check=check)
+            result = subprocess.run(cmd, shell=True, check=check, cwd=cwd)
             return result.returncode, None, None
     except subprocess.CalledProcessError as e:
         if check:
             print(f"ERROR: Command failed with code {e.returncode}")
             return e.returncode, None, None
         return e.returncode, None, None
+
 
 def main():
     print("=" * 50)
@@ -104,50 +111,8 @@ def main():
         print("  OK: S/MIME 证书已存在 -> certs/")
     print()
 
-    # Step 4: Update configuration file
-    print("[Step 4/8] Updating Maddy configuration...")
-    config_content = """# Maddy Mail Server Configuration (Development)
-$(hostname) = localhost
-$(primary_domain) = localhost
-$(local_domains) = localhost
-
-state_dir /data
-runtime_dir /tmp
-
-# TLS configuration
-tls file /data/tls/fullchain.pem /data/tls/privkey.pem
-
-# Mail storage (SQLite)
-storage.imapsql local_storage {
-    driver sqlite3
-    dsn /data/mail.db
-}
-
-# SMTP service (receive mail) - 仅 TLS 加密端口 465，支持认证以便客户端发信
-smtp tls://0.0.0.0:465 {
-    hostname localhost
-    auth &local_auth
-    insecure_auth yes
-    deliver_to &local_storage
-    tls file /data/tls/fullchain.pem /data/tls/privkey.pem
-}
-
-# 认证：从 passwd 文件读取用户密码
-auth.pass_table local_auth {
-    table file /data/passwd
-}
-
-# IMAP service (read mail) - 仅 TLS 加密端口 993
-imap tls://0.0.0.0:993 {
-    auth &local_auth
-    insecure_auth yes
-    tls file /data/tls/fullchain.pem /data/tls/privkey.pem
-    storage &local_storage
-}
-"""
-    config_path = Path("maddy_data/maddy.conf")
-    config_path.write_text(config_content, encoding='utf-8')
-    print("OK: Configuration updated")
+    # Step 4: 使用仓库内 maddy_data/maddy.conf（含 SMTP check）
+    print("[Step 4/8] Maddy 配置：maddy_data/maddy.conf（SMTP 违禁词/黑名单检查）...")
     print()
     
     # Step 5: Stop and remove old container
@@ -238,19 +203,58 @@ imap tls://0.0.0.0:993 {
     print("OK: Passwd file updated (test123 for all test users)")
     print()
     
-    # Step 6: Ensure Docker named volume exists and start Maddy container
+    # Step 6: 构建镜像 + 同步脚本 + 启动（命名卷 + host 配置 rw，便于写拦截日志）
     print("[Step 6/9] Ensuring Docker volume 'maddy_data' exists...")
-    # docker volume create 是幂等操作，已存在时不会报错
     run_command("docker volume create maddy_data", check=False)
-    
-    print("[Step 6/9] Starting Maddy container (using named volume maddy_data:/data)...")
+
+    project_root = Path(__file__).resolve().parent
+    host_maddy = (project_root / "maddy_data").resolve()
+    host_maddy.mkdir(parents=True, exist_ok=True)
+
+    mp = host_maddy / "mail_policy.json"
+    if not mp.is_file():
+        mp.write_text(
+            '{"forbidden_patterns":[],"sender_blacklist":[]}',
+            encoding="utf-8",
+        )
+
+    print("[Step 6/9] Building Maddy image (Dockerfile.maddy)...")
+    df = project_root / "Dockerfile.maddy"
+    if not df.is_file():
+        print(f"ERROR: 缺少 {df}")
+        input("Press Enter to exit...")
+        sys.exit(1)
+    build_rc, _, _ = run_command(
+        "docker build -f Dockerfile.maddy -t maddy-mail-backup:latest .",
+        check=False,
+        cwd=str(project_root),
+    )
+    if build_rc != 0:
+        print("ERROR: docker build 失败")
+        input("Press Enter to exit...")
+        sys.exit(1)
+
+    try:
+        import shutil
+
+        src = project_root / "backup_script" / "spam_filter.py"
+        dst = host_maddy / "spam_filter.py"
+        if src.is_file():
+            shutil.copy2(src, dst)
+            print("OK: Copied spam_filter.py -> maddy_data/")
+    except Exception as e:
+        print(f"  WARNING: copy spam_filter: {e}")
+
+    print("[Step 6/9] Starting Maddy container...")
+    print(f"         maddy_data:/data + {host_maddy} -> /host_maddy_data (rw)")
     cmd = (
         "docker run -d --name maddy "
         "-p 465:465 -p 993:993 "
         "-v maddy_data:/data "
+        f'-v "{host_maddy}:/host_maddy_data:rw" '
         "-e MADDY_HOSTNAME=localhost "
         "-e MADDY_DOMAIN=localhost "
-        "foxcpp/maddy:latest"
+        "maddy-mail-backup:latest"
     )
     returncode, _, _ = run_command(cmd, check=False)
     if returncode != 0:
@@ -264,25 +268,38 @@ imap tls://0.0.0.0:993 {
         sys.exit(1)
     print("OK: Container started")
     print()
-    
-    # Step 7: Wait for container to be ready and database to be created
+
+    time.sleep(2)
+    _rc_ins, _out_ins, _ = run_command(
+        'docker inspect -f "{{.State.Running}}" maddy',
+        check=False,
+        capture_output=True,
+    )
+    if _rc_ins != 0 or (_out_ins or "").strip().lower() != "true":
+        print("ERROR: 容器未在运行")
+        run_command("docker logs maddy 2>&1", check=False)
+        input("Press Enter to exit...")
+        sys.exit(1)
+
     print("[Step 7/9] Waiting for container to initialize...")
-    print("Waiting for database file to be created...")
-    db_path = Path("maddy_data/mail.db")
-    max_wait = 30
+    print("Waiting for /data/mail.db inside container...")
+    max_wait = 45
     waited = 0
     while waited < max_wait:
-        if db_path.exists():
-            # 再等待几秒确保数据库完全初始化
+        rc_db, _, _ = run_command(
+            "docker exec maddy test -f /data/mail.db",
+            check=False,
+        )
+        if rc_db == 0:
             time.sleep(5)
-            print(f"OK: Database file found after {waited + 5} seconds")
+            print(f"OK: mail.db ready after ~{waited + 5}s")
             break
         time.sleep(1)
         waited += 1
         if waited % 5 == 0:
             print(f"  Waiting... ({waited}s)")
     else:
-        print("WARNING: Database file not found after 30 seconds, continuing anyway...")
+        print("WARNING: /data/mail.db not found after 45s, continuing anyway...")
     print()
     
     # Verify container is running
@@ -321,9 +338,18 @@ imap tls://0.0.0.0:993 {
         
         db_path = Path("maddy_data/mail.db")
         passwd_file = Path("maddy_data/passwd")
-        
-        if not db_path.exists():
-            print("WARNING: Database file not found, skipping user creation")
+
+        print("  Stopping maddy briefly to copy mail.db for user setup...")
+        run_command("docker stop maddy", check=False)
+        time.sleep(2)
+        cp_out_rc, _, _ = run_command(
+            f'docker cp maddy:/data/mail.db "{db_path.resolve()}"',
+            check=False,
+        )
+        if cp_out_rc != 0 or not db_path.exists():
+            print("WARNING: Could not copy mail.db from container, skipping DB user creation")
+            run_command("docker start maddy", check=False)
+            time.sleep(4)
         else:
             conn = sqlite3.connect(str(db_path))
             cursor = conn.cursor()
@@ -440,7 +466,16 @@ imap tls://0.0.0.0:993 {
             
             success_count = len(users)
             print(f"OK: All {len(users)} users created/verified")
-            
+
+            run_command(
+                f'docker cp "{passwd_file.resolve()}" maddy:/data/passwd',
+                check=False,
+            )
+            run_command(f'docker cp "{db_path.resolve()}" maddy:/data/mail.db', check=False)
+            run_command("docker start maddy", check=False)
+            time.sleep(5)
+            print("OK: passwd + mail.db synced to container, maddy restarted")
+
             # Step 8c: 通过 IMAP 创建/验证 Sent 文件夹（确保 Maddy 识别）
             print()
             print("[Step 8c/9] Creating/verifying Sent folders via IMAP...")

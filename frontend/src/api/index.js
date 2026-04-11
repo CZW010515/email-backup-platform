@@ -105,3 +105,31 @@ export const getDashboardStats = () => {
     method: 'get'
   })
 }
+
+// 垃圾邮件：违禁词 / 黑名单 / 拦截记录
+export const getSpamKeywords = () =>
+  request({ url: '/spam/keywords', method: 'get' })
+
+export const postSpamKeyword = (data) =>
+  request({ url: '/spam/keywords', method: 'post', data })
+
+export const putSpamKeyword = (id, data) =>
+  request({ url: `/spam/keywords/${id}`, method: 'put', data })
+
+export const deleteSpamKeyword = (id) =>
+  request({ url: `/spam/keywords/${id}`, method: 'delete' })
+
+export const getSpamBlacklist = () =>
+  request({ url: '/spam/blacklist', method: 'get' })
+
+export const postSpamBlacklist = (data) =>
+  request({ url: '/spam/blacklist', method: 'post', data })
+
+export const deleteSpamBlacklist = (id) =>
+  request({ url: `/spam/blacklist/${id}`, method: 'delete' })
+
+export const getSpamInterceptions = (params) =>
+  request({ url: '/spam/interceptions', method: 'get', params })
+
+export const deleteSpamInterceptions = () =>
+  request({ url: '/spam/interceptions', method: 'delete' })

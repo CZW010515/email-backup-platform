@@ -1,0 +1,9 @@
+{"ts": "2026-04-11T05:43:58.480230+00:00", "reason": "keyword", "detail": "(刷单|刷信誉|任务兼职|代付|日赚\\s*[\\d,]+\\s*元)", "from": "\"test@localhost\" <test@localhost>", "subject": "刷单"}
+{"ts": "2026-04-11T05:44:44.065401+00:00", "reason": "blacklist", "detail": "", "from": "\"user1@localhost\" <user1@localhost>", "subject": "111"}
+{"ts": "2026-04-11T05:45:39.320611+00:00", "reason": "keyword", "detail": "(刷单|刷信誉|任务兼职|代付|日赚\\s*[\\d,]+\\s*元)", "from": "\"user2@localhost\" <user2@localhost>", "subject": "刷单"}
+{"ts": "2026-04-11T05:45:51.543531+00:00", "reason": "keyword", "detail": "(冻结账户|解冻.{0,6}账户|安全认证|验证码.{0,8}勿泄露|点击.{0,8}链接)", "from": "\"user2@localhost\" <user2@localhost>", "subject": "冻结账户"}
+{"ts": "2026-04-11T05:49:19.339614+00:00", "reason": "keyword", "detail": "(裸聊|约炮|援交|包夜|特殊服务|同城.{0,4}约|上门.{0,4}服务)", "from": "\"test@localhost\" <test@localhost>", "subject": "约炮"}
+{"ts": "2026-04-11T05:50:39.104120+00:00", "reason": "blacklist", "detail": "", "from": "\"user1@localhost\" <user1@localhost>", "subject": "22"}
+{"ts": "2026-04-11T05:50:49.014429+00:00", "reason": "blacklist", "detail": "", "from": "\"user1@localhost\" <user1@localhost>", "subject": "22"}
+{"ts": "2026-04-11T05:53:31.507577+00:00", "reason": "blacklist", "detail": "", "from": "\"user2@localhost\" <user2@localhost>", "subject": "11"}
+{"ts": "2026-04-11T05:54:44.382896+00:00", "reason": "keyword", "detail": "(裸聊|约炮|援交|包夜|特殊服务|同城.{0,4}约|上门.{0,4}服务)", "from": "\"test@localhost\" <test@localhost>", "subject": "11"}

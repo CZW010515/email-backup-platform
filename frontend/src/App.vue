@@ -36,6 +36,10 @@
           <el-icon><Refresh /></el-icon>
           <template #title>恢复记录</template>
         </el-menu-item>
+        <el-menu-item index="/mail-security">
+          <el-icon><Warning /></el-icon>
+          <template #title>垃圾拦截</template>
+        </el-menu-item>
         <el-menu-item index="/profile">
           <el-icon><User /></el-icon>
           <template #title>个人中心</template>
@@ -104,6 +108,7 @@ import {
   Expand,
   UserFilled,
   User,
+  Warning,
   Setting,
   SwitchButton,
   ArrowDown,
@@ -125,6 +130,7 @@ const currentPageName = computed(() => {
     "/": "首页",
     "/backup-records": "备份记录",
     "/restore-records": "恢复记录",
+    "/mail-security": "垃圾拦截",
     "/profile": "个人中心",
   };
   return routeMap[route.path] || "首页";

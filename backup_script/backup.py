@@ -27,6 +27,8 @@ from app.models import BackupRecord, MailIndex
 from app.config import DevelopmentConfig
 
 # 导入加密模块
+from backup_script.spam_filter import evaluate_message_for_spam
+
 try:
     from backup_script.encryption import encrypt_mail
 except ImportError:
@@ -734,9 +736,10 @@ class MailBackup:
                     db.session.add(backup_record)
                     db.session.flush()  # 获取ID
 
-                # 备份每封邮件
+                # 备份每封邮件（策略命中则跳过，不写入备份目录）
                 total_size = 0
                 success_count = 0
+                skipped_policy_count = 0
                 error_messages = []
                 config = DevelopmentConfig()
                 cert_path = getattr(config, "SMIME_CERT_PATH", None)
@@ -783,6 +786,19 @@ class MailBackup:
 
                 for mail_info in mail_items:
                     try:
+                        raw_msg = mail_info.get("raw_message")
+                        if raw_msg:
+                            blocked, pol_reason, pol_detail = evaluate_message_for_spam(
+                                raw_msg
+                            )
+                            if blocked:
+                                skipped_policy_count += 1
+                                subj_preview = (mail_info.get("subject") or "")[:120]
+                                print(
+                                    f"跳过策略拦截邮件 [{pol_reason}] id={mail_info.get('mail_id')} "
+                                    f"subject={subj_preview!r} detail={pol_detail!r}"
+                                )
+                                continue
 
                         # 保存邮件文件
                         mail_filename = f"{mail_info['mail_id']}.eml"
@@ -850,6 +866,8 @@ class MailBackup:
 
                 db.session.commit()
 
+                if skipped_policy_count:
+                    print(f"已按策略跳过 {skipped_policy_count} 封邮件（未写入备份）")
                 msg = f"成功备份 {success_count} 封邮件，总大小 {total_size / 1024 / 1024:.2f} MB"
                 print(f"备份完成: {msg}")
                 return (backup_record.id, "success", msg)

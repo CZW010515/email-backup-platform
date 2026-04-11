@@ -127,3 +127,45 @@ class User(db.Model):
             'updated_at': self.updated_at.isoformat() if self.updated_at else None
         }
 
+
+class SpamKeywordRule(db.Model):
+    """违禁词正则（启用项会同步到 Maddy 出站过滤）"""
+
+    __tablename__ = "spam_keyword_rules"
+
+    id = db.Column(db.Integer, primary_key=True)
+    pattern = db.Column(db.String(2000), nullable=False, comment="正则表达式")
+    label = db.Column(db.String(200), default="", comment="说明")
+    enabled = db.Column(db.Boolean, default=True, comment="是否启用")
+    is_builtin = db.Column(db.Boolean, default=False, comment="系统内置，禁止删除")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "pattern": self.pattern,
+            "label": self.label or "",
+            "enabled": bool(self.enabled),
+            "is_builtin": bool(self.is_builtin),
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class SenderBlacklist(db.Model):
+    """发件黑名单（完整邮箱小写）"""
+
+    __tablename__ = "sender_blacklist"
+
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(255), nullable=False, unique=True, comment="邮箱地址")
+    note = db.Column(db.String(200), default="", comment="备注")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "email": self.email,
+            "note": self.note or "",
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+        }
+

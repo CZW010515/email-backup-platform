@@ -1,19 +1,20 @@
 services:
   maddy:
-    image: foxcpp/maddy:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.maddy
+    image: maddy-mail-backup:latest
     container_name: maddy
     ports:
-      - "465:465"  # SMTP TLS
-      - "993:993"  # IMAP TLS
+      - "465:465"
+      - "993:993"
     volumes:
-      # 使用 Docker 命名卷存储 Maddy 数据，避免 Windows 绑定挂载导致的 SQLite 错误
       - maddy_data:/data
+      - ./maddy_data:/host_maddy_data:rw
     environment:
       - MADDY_HOSTNAME=localhost
       - MADDY_DOMAIN=localhost
-    # Maddy will automatically use /data/maddy.conf
     restart: unless-stopped
 
 volumes:
-  # 命名卷：由 Docker 管理，避免 Windows 上 SQLite 'unable to open database file' 问题
   maddy_data:
