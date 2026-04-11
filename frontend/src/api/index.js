@@ -24,10 +24,19 @@ export const getBackupMails = (id, params) => {
   })
 }
 
-export const triggerBackup = () => {
+export const triggerBackup = (data) => {
   return request({
     url: '/backup/trigger',
-    method: 'post'
+    method: 'post',
+    data: data ?? {}
+  })
+}
+
+/** 当前配置的 IMAP 备份账号列表 */
+export const getImapBackupUsers = () => {
+  return request({
+    url: '/backup/imap-users',
+    method: 'get'
   })
 }
 

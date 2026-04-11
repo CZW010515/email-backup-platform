@@ -1,8 +1,11 @@
 """
 备份服务层
 """
+import glob
 import os
 import sys
+import zipfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from flask import current_app
 
@@ -14,13 +17,29 @@ if str(project_root) not in sys.path:
 from backup_script.backup import MailBackup
 
 
+def _parse_until_iso(s):
+    """解析 until 为 UTC naive datetime；失败返回 None。"""
+    if not s or not isinstance(s, str):
+        return None
+    try:
+        t = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if t.tzinfo is not None:
+            t = t.astimezone(timezone.utc).replace(tzinfo=None)
+        return t
+    except ValueError:
+        return None
+
+
 class BackupService:
     """备份服务"""
 
     @staticmethod
-    def trigger_backup():
+    def trigger_backup(options=None):
         """
         触发备份任务（同步执行，便于将结果返回前端展示）
+
+        Args:
+            options: 可选按需备份参数，例如 users、time_mode、days、until、content_mode、create_zip
 
         Returns:
             dict: {
@@ -30,6 +49,7 @@ class BackupService:
                 "backup_id": int|None # 成功时有记录 ID
             }
         """
+        options = options or {}
         try:
             cfg = current_app.config
             maddy_db_path = project_root / "maddy_data" / "mail.db"
@@ -51,13 +71,17 @@ class BackupService:
             except Exception:
                 pass
 
-            # 获取备份用户列表
-            backup_users = cfg.get("BACKUP_IMAP_USERS")
-            
+            # 获取备份用户列表（按需备份可覆盖）
+            req_users = options.get("users")
+            if isinstance(req_users, list) and len(req_users) > 0:
+                backup_users = [u.strip() for u in req_users if isinstance(u, str) and u.strip()]
+            else:
+                backup_users = cfg.get("BACKUP_IMAP_USERS")
+
             # 兼容：如果被错误配置为字符串，尝试解析为逗号分隔列表
             if isinstance(backup_users, str):
                 backup_users = [u.strip() for u in backup_users.split(",") if u.strip()]
-            
+
             # 确保是列表且不为空
             if not backup_users or not isinstance(backup_users, list) or len(backup_users) == 0:
                 # 如果配置中没有用户，回退到默认用户
@@ -69,6 +93,28 @@ class BackupService:
             else:
                 # 过滤空字符串
                 backup_users = [u for u in backup_users if u and isinstance(u, str) and u.strip()]
+
+            time_mode = (options.get("time_mode") or "incremental").strip().lower()
+            if time_mode not in ("incremental", "recent_days"):
+                time_mode = "incremental"
+            content_mode = (options.get("content_mode") or "full").strip().lower()
+            if content_mode not in ("full", "plain_body"):
+                content_mode = "full"
+            create_zip = bool(options.get("create_zip", False))
+
+            range_since = None
+            range_until = None
+            if time_mode == "recent_days":
+                try:
+                    days = int(options.get("days"))
+                except (TypeError, ValueError):
+                    days = 7
+                if days < 1:
+                    days = 1
+                if days > 3650:
+                    days = 3650
+                range_until = _parse_until_iso(options.get("until")) or datetime.utcnow()
+                range_since = range_until - timedelta(days=days)
 
             # 强制输出到控制台
             import sys
@@ -86,8 +132,7 @@ class BackupService:
             from app import create_app
             from app.config import DevelopmentConfig
             from app.models import BackupRecord
-            from datetime import datetime, timedelta
-            
+
             app = create_app(DevelopmentConfig)
             with app.app_context():
                 last_record = BackupRecord.query.order_by(BackupRecord.backup_time.desc()).first()
@@ -100,7 +145,6 @@ class BackupService:
             print(f"[BackupService] 共享的上次备份时间: {shared_last_backup_time}", file=sys.stderr)
 
             # 先创建一个共享的备份记录，所有用户都使用这个记录
-            from datetime import datetime
             backup_time = datetime.utcnow()
             backup_dir = os.path.join(
                 cfg.get("BACKUP_STORAGE_PATH"), backup_time.strftime("%Y%m%d_%H%M%S")
@@ -159,6 +203,10 @@ class BackupService:
                     existing_backup_record_id=shared_backup_record_id,
                     existing_backup_dir=shared_backup_dir,
                     last_backup_time_override=shared_last_backup_time,
+                    time_mode=time_mode,
+                    range_since=range_since,
+                    range_until=range_until,
+                    content_mode=content_mode,
                 )
                 
                 # 所有用户都使用共享的备份记录
@@ -204,6 +252,26 @@ class BackupService:
             else:
                 overall_status = "failed"
                 ok = False
+
+            if create_zip and shared_backup_dir and os.path.isdir(shared_backup_dir):
+                try:
+                    eml_paths = glob.glob(os.path.join(shared_backup_dir, "*.eml"))
+                    if eml_paths:
+                        zip_path = os.path.join(shared_backup_dir, "bundle.zip")
+                        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+                            for fp in eml_paths:
+                                zf.write(fp, arcname=os.path.basename(fp))
+                        try:
+                            current_app.logger.info(
+                                f"[BackupService] 已生成 bundle.zip，共 {len(eml_paths)} 个文件"
+                            )
+                        except Exception:
+                            pass
+                except Exception as zerr:
+                    try:
+                        current_app.logger.warning(f"[BackupService] 生成 bundle.zip 失败: {zerr}")
+                    except Exception:
+                        pass
 
             return {
                 "ok": ok,

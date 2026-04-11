@@ -4,10 +4,15 @@
       <template #header>
         <div class="card-header">
           <span>备份记录列表</span>
-          <el-button type="primary" @click="handleTriggerBackup">
-            <el-icon><Plus /></el-icon>
-            手动触发备份
-          </el-button>
+          <div class="card-header-actions">
+            <el-button type="primary" @click="handleTriggerBackup">
+              <el-icon><Plus /></el-icon>
+              手动触发备份
+            </el-button>
+            <el-button type="success" @click="openDemandDialog">
+              按需备份
+            </el-button>
+          </div>
         </div>
       </template>
 
@@ -112,6 +117,71 @@
         class="pagination"
       />
     </el-card>
+
+    <el-dialog
+      v-model="demandVisible"
+      title="按需备份"
+      width="520px"
+      destroy-on-close
+      @open="onDemandDialogOpen"
+    >
+      <el-form :model="demandForm" label-width="120px">
+        <el-form-item label="备份账号">
+          <el-select
+            v-model="demandForm.users"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            placeholder="不选则使用配置中的全部账号；可输入自定义邮箱"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="u in imapUserOptions"
+              :key="u"
+              :label="u"
+              :value="u"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="时间范围">
+          <el-radio-group v-model="demandForm.time_mode">
+            <el-radio label="incremental">增量（自上次备份起）</el-radio>
+            <el-radio label="recent_days">最近 N 天</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="demandForm.time_mode === 'recent_days'" label="天数 (days)">
+          <el-input-number v-model="demandForm.days" :min="1" :max="3650" />
+        </el-form-item>
+        <el-form-item v-if="demandForm.time_mode === 'recent_days'" label="截止时间 until">
+          <el-date-picker
+            v-model="demandForm.until"
+            type="datetime"
+            placeholder="留空则默认当前时间"
+            format="YYYY-MM-DD HH:mm:ss"
+            value-format="YYYY-MM-DDTHH:mm:ss"
+            clearable
+            style="width: 100%"
+          />
+        </el-form-item>
+        <el-form-item label="正文模式">
+          <el-radio-group v-model="demandForm.content_mode">
+            <el-radio label="full">完整邮件</el-radio>
+            <el-radio label="plain_body">仅正文（无附件）</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="生成压缩包">
+          <el-switch v-model="demandForm.create_zip" />
+          <span class="form-hint">在备份目录生成 bundle.zip（仍保留散文件便于恢复）</span>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="demandVisible = false">取消</el-button>
+        <el-button type="primary" :loading="demandSubmitting" @click="submitDemandBackup">
+          开始备份
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -120,7 +190,7 @@ import { ref, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { Plus } from "@element-plus/icons-vue";
-import { getBackupRecords, triggerBackup } from "@/api";
+import { getBackupRecords, triggerBackup, getImapBackupUsers } from "@/api";
 import { formatDateTime } from "@/utils/format";
 
 const router = useRouter();
@@ -137,6 +207,72 @@ const pagination = ref({
   per_page: 20,
   total: 0,
 });
+
+const demandVisible = ref(false);
+const demandSubmitting = ref(false);
+const imapUserOptions = ref([]);
+const demandForm = ref({
+  users: [],
+  time_mode: "incremental",
+  days: 7,
+  until: "",
+  content_mode: "full",
+  create_zip: false,
+});
+
+const openDemandDialog = () => {
+  demandVisible.value = true;
+};
+
+const onDemandDialogOpen = async () => {
+  try {
+    const res = await getImapBackupUsers();
+    imapUserOptions.value = res.data?.users ?? [];
+  } catch {
+    imapUserOptions.value = [];
+  }
+};
+
+const buildDemandPayload = () => {
+  const body = {
+    time_mode: demandForm.value.time_mode,
+    content_mode: demandForm.value.content_mode,
+    create_zip: demandForm.value.create_zip,
+  };
+  const users = (demandForm.value.users || []).filter(Boolean);
+  if (users.length) {
+    body.users = users;
+  }
+  if (demandForm.value.time_mode === "recent_days") {
+    body.days = demandForm.value.days;
+    if (demandForm.value.until) {
+      body.until = demandForm.value.until;
+    }
+  }
+  return body;
+};
+
+const submitDemandBackup = async () => {
+  demandSubmitting.value = true;
+  try {
+    const res = await triggerBackup(buildDemandPayload());
+    const msg = res.data?.message ?? res.message;
+    if (res.data?.status === "no_new_mails") {
+      ElMessage.info(msg || "没有新邮件需要备份");
+    } else if (res.data?.status === "success" || res.data?.status === "partial") {
+      ElMessage.success(msg || "备份完成");
+    } else {
+      ElMessage.success(msg || "备份任务已完成");
+    }
+    demandVisible.value = false;
+    loadData();
+  } catch (error) {
+    const msg = error?.response?.data?.message ?? error?.message ?? "按需备份失败";
+    ElMessage.error(msg);
+  } finally {
+    demandSubmitting.value = false;
+  }
+};
 
 // 加载数据
 const loadData = async () => {
@@ -211,7 +347,7 @@ const handleTriggerBackup = async () => {
       type: "warning",
     });
 
-    const res = await triggerBackup();
+    const res = await triggerBackup({});
     const msg = res.data?.message ?? res.message;
     if (res.data?.status === "no_new_mails") {
       ElMessage.info(msg || "没有新邮件需要备份");
@@ -258,6 +394,18 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+.card-header-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.form-hint {
+  margin-left: 10px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
 }
 
 .search-form {

@@ -3,10 +3,14 @@
 """
 
 import os
+import re
 import ssl
+import html as html_module
 import imaplib
 import email
 from email.header import decode_header
+from email.message import EmailMessage
+from email.utils import getaddresses
 from datetime import datetime, timedelta, timezone
 import hashlib
 from pathlib import Path
@@ -31,6 +35,121 @@ except ImportError:
         import base64
 
         return base64.b64encode(data)
+
+
+def _addr_tokens(s):
+    if not s:
+        return []
+    return [a[1].strip().lower() for a in getaddresses([s]) if a[1].strip()]
+
+
+def mail_recipient_matches_account(mail_info, account_email):
+    """判断邮件是否属于当前备份账号（共享 messages 目录时用）。"""
+    account = (account_email or "").strip().lower()
+    if not account:
+        return True
+    tokens = []
+    msg = mail_info.get("raw_message")
+    if msg:
+        for h in ("Delivered-To", "To", "Cc", "Envelope-To"):
+            tokens.extend(_addr_tokens(msg.get(h, "")))
+    tokens.extend(_addr_tokens(mail_info.get("recipient", "")))
+    for t in tokens:
+        if t == account:
+            return True
+    blob = ""
+    if msg:
+        blob += (msg.get("Delivered-To", "") or "") + (msg.get("To", "") or "")
+    blob += mail_info.get("recipient", "") or ""
+    return account in blob.lower()
+
+
+def _html_to_plain(html):
+    if not html:
+        return ""
+    text = re.sub(r"(?is)<script.*?>.*?</script>", " ", html)
+    text = re.sub(r"(?is)<style.*?>.*?</style>", " ", text)
+    text = re.sub(r"(?s)<[^>]+>", " ", text)
+    text = html_module.unescape(text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _extract_plain_text_from_message(msg):
+    if msg is None:
+        return ""
+    if msg.is_multipart():
+        best_html = ""
+        for part in msg.walk():
+            ctype = part.get_content_type()
+            if ctype == "text/plain":
+                try:
+                    p = part.get_payload(decode=True)
+                    if p:
+                        charset = part.get_content_charset() or "utf-8"
+                        return p.decode(charset, errors="replace").strip()
+                except Exception:
+                    continue
+            if ctype == "text/html" and not best_html:
+                try:
+                    p = part.get_payload(decode=True)
+                    if p:
+                        charset = part.get_content_charset() or "utf-8"
+                        best_html = _html_to_plain(p.decode(charset, errors="replace"))
+                except Exception:
+                    continue
+        return best_html or ""
+    ctype = msg.get_content_type()
+    try:
+        p = msg.get_payload(decode=True)
+        if not p:
+            return ""
+        charset = msg.get_content_charset() or "utf-8"
+        raw = p.decode(charset, errors="replace")
+    except Exception:
+        return ""
+    if ctype == "text/html":
+        return _html_to_plain(raw)
+    return raw.strip()
+
+
+def build_plain_body_bytes(raw_message):
+    """仅保留头部与纯文本正文，无附件。"""
+    plain = _extract_plain_text_from_message(raw_message)
+    out = EmailMessage()
+    for h in (
+        "From",
+        "To",
+        "Cc",
+        "Subject",
+        "Date",
+        "Message-ID",
+        "Reply-To",
+        "In-Reply-To",
+        "References",
+    ):
+        v = raw_message.get(h)
+        if v:
+            out[h] = v
+    out.set_content(plain or "", subtype="plain", charset="utf-8")
+    return out.as_bytes()
+
+
+def filter_mail_by_time_mode(mail_info, last_backup_time, time_mode, range_since, range_until):
+    """按时间策略过滤单封邮件。"""
+    mail_dt = mail_info.get("mail_date")
+    if time_mode == "recent_days":
+        if mail_dt is None:
+            return False
+        rs = range_since
+        ru = range_until
+        if rs and mail_dt < rs:
+            return False
+        if ru and mail_dt > ru:
+            return False
+        return True
+    if last_backup_time and mail_dt and mail_dt <= last_backup_time:
+        return False
+    return True
 
 
 class MailBackup:
@@ -386,12 +505,14 @@ class MailBackup:
         unique_string = f"{message_id}{date}{from_addr}"
         return hashlib.md5(unique_string.encode()).hexdigest()
 
-    def fetch_mails_from_database(self, since_date=None):
+    def fetch_mails_from_database(self, since_date=None, until_date=None, account_email=None):
         """
         从Maddy数据库和messages目录读取邮件（当IMAP不可用时使用）
 
         Args:
             since_date: 起始日期，None表示获取所有邮件
+            until_date: 上界（含），None 表示不限制
+            account_email: 若指定则只保留收件人匹配该账号的邮件
 
         Returns:
             邮件信息列表
@@ -401,6 +522,7 @@ class MailBackup:
 
         try:
             since_date = self._normalize_datetime_utc_naive(since_date) if since_date else None
+            until_date = self._normalize_datetime_utc_naive(until_date) if until_date else None
             messages_dir = Path(self.maddy_messages_dir)
             if not messages_dir.exists():
                 print(f"消息目录不存在: {messages_dir}")
@@ -444,11 +566,13 @@ class MailBackup:
                     # 检查日期过滤
                     if since_date and mail_date < since_date:
                         continue
+                    if until_date and mail_date > until_date:
+                        continue
 
                     # 生成邮件唯一ID
                     mail_unique_id = self.generate_mail_id(mail_message)
 
-                    mail_list.append({
+                    item = {
                         "mail_id": mail_unique_id,
                         "subject": subject,
                         "sender": sender,
@@ -458,7 +582,11 @@ class MailBackup:
                         "raw_bytes": raw_bytes,
                         # 数据库模式下目前无法精确区分邮箱文件夹，统一视为 INBOX
                         "folder": "INBOX",
-                    })
+                    }
+                    if account_email and not mail_recipient_matches_account(item, account_email):
+                        continue
+
+                    mail_list.append(item)
                     
                     processed_files.add(msg_file.name)
 
@@ -475,7 +603,19 @@ class MailBackup:
             traceback.print_exc()
             return []
 
-    def backup_mails(self, backup_storage_path, encrypt=True, existing_backup_record_id=None, existing_backup_dir=None, last_backup_time_override=None):
+    def backup_mails(
+        self,
+        backup_storage_path,
+        encrypt=True,
+        existing_backup_record_id=None,
+        existing_backup_dir=None,
+        last_backup_time_override=None,
+        *,
+        time_mode="incremental",
+        range_since=None,
+        range_until=None,
+        content_mode="full",
+    ):
         """
         执行备份
 
@@ -485,6 +625,9 @@ class MailBackup:
             existing_backup_record_id: 已存在的备份记录ID（如果提供，将使用现有记录而不是创建新的）
             existing_backup_dir: 已存在的备份目录（如果提供，将使用现有目录而不是创建新的）
             last_backup_time_override: 覆盖上次备份时间（用于多用户备份时共享同一个时间点）
+            time_mode: incremental（默认，自上次备份起）或 recent_days（与 range_* 配合）
+            range_since/range_until: UTC naive，recent_days 时邮件日期须落在此闭区间内
+            content_mode: full 或 plain_body（仅正文、无附件）
 
         Returns:
             tuple: (backup_id, status, message)
@@ -494,20 +637,43 @@ class MailBackup:
         """
         app = create_app(DevelopmentConfig)
         no_new_mails_msg = "没有新邮件需要备份"
+        time_mode = (time_mode or "incremental").strip().lower()
+        if time_mode not in ("incremental", "recent_days"):
+            time_mode = "incremental"
+        content_mode = (content_mode or "full").strip().lower()
+        if content_mode not in ("full", "plain_body"):
+            content_mode = "full"
+        range_since = self._normalize_datetime_utc_naive(range_since) if range_since else None
+        range_until = self._normalize_datetime_utc_naive(range_until) if range_until else None
 
         with app.app_context():
             try:
-                # 获取上次备份时间
+                # 获取上次备份时间（增量锚点）
                 if last_backup_time_override is not None:
                     last_backup_time = last_backup_time_override
                 else:
                     last_backup_time = self.get_last_backup_time()
-                print(f"上次备份时间: {last_backup_time}")
+                last_backup_time = self._normalize_datetime_utc_naive(last_backup_time)
+                print(f"上次备份时间(锚点): {last_backup_time}, time_mode={time_mode}")
+
+                imap_coarse_since = last_backup_time
+                if time_mode == "recent_days" and range_since is not None:
+                    imap_coarse_since = range_since
 
                 # 选择备份方式
                 if self.use_database_mode:
                     print("使用数据库模式：从Maddy数据库读取邮件...")
-                    mail_list = self.fetch_mails_from_database(since_date=last_backup_time)
+                    if time_mode == "recent_days":
+                        db_since = range_since - timedelta(days=1) if range_since else None
+                        db_until = range_until
+                    else:
+                        db_since = last_backup_time
+                        db_until = None
+                    mail_list = self.fetch_mails_from_database(
+                        since_date=db_since,
+                        until_date=db_until,
+                        account_email=self.user,
+                    )
                     if not mail_list:
                         print(no_new_mails_msg)
                         return (None, "no_new_mails", no_new_mails_msg)
@@ -523,8 +689,9 @@ class MailBackup:
                     total_ids = 0
                     for folder in imap_folders:
                         try:
-                            # 先用宽松窗口获取候选，再本地按 last_backup_time 精确过滤
-                            ids = self._fetch_candidate_ids(folder=folder, since_date=last_backup_time, rollback_days=3)
+                            ids = self._fetch_candidate_ids(
+                                folder=folder, since_date=imap_coarse_since, rollback_days=3
+                            )
                             if ids:
                                 folder_mail_ids[folder] = ids
                                 total_ids += len(ids)
@@ -586,10 +753,6 @@ class MailBackup:
                         for mail_id in ids:
                             mail_info = self.parse_mail_in_folder(folder, mail_id)
                             if mail_info:
-                                # 用备份时间精确过滤，避免 IMAP SINCE 漏检/误检
-                                mail_dt = mail_info.get("mail_date")
-                                if last_backup_time and mail_dt and mail_dt <= last_backup_time:
-                                    continue
                                 # 去重：同一封邮件可能在不同文件夹/重复读取时出现
                                 mu = mail_info.get("mail_id")
                                 if mu and mu in seen_mail_unique_ids:
@@ -604,6 +767,20 @@ class MailBackup:
                             self.disconnect()
                         return (None, "no_new_mails", no_new_mails_msg)
 
+                mail_items = [
+                    m
+                    for m in mail_items
+                    if filter_mail_by_time_mode(
+                        m, last_backup_time, time_mode, range_since, range_until
+                    )
+                ]
+
+                if not mail_items:
+                    print(no_new_mails_msg)
+                    if not self.use_database_mode:
+                        self.disconnect()
+                    return (None, "no_new_mails", no_new_mails_msg)
+
                 for mail_info in mail_items:
                     try:
 
@@ -611,16 +788,18 @@ class MailBackup:
                         mail_filename = f"{mail_info['mail_id']}.eml"
                         mail_filepath = os.path.join(backup_dir, mail_filename)
 
+                        raw_bytes = mail_info["raw_bytes"]
+                        if content_mode == "plain_body" and mail_info.get("raw_message"):
+                            raw_bytes = build_plain_body_bytes(mail_info["raw_message"])
+
                         # 加密邮件（仅当 actual_encrypt 时；无证书则明文保存）
                         if actual_encrypt:
-                            encrypted_data = encrypt_mail(
-                                mail_info["raw_bytes"], cert_path=cert_path
-                            )
+                            encrypted_data = encrypt_mail(raw_bytes, cert_path=cert_path)
                             with open(mail_filepath, "wb") as f:
                                 f.write(encrypted_data)
                         else:
                             with open(mail_filepath, "wb") as f:
-                                f.write(mail_info["raw_bytes"])
+                                f.write(raw_bytes)
 
                         file_size = os.path.getsize(mail_filepath)
                         total_size += file_size

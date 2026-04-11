@@ -81,6 +81,7 @@ class BackupScheduler:
             use_encrypt = bool(
                 getattr(config, "SMIME_CERT_PATH", None)
                 and os.path.exists(getattr(config, "SMIME_CERT_PATH", "") or "")
+            )
             backup_id, status, message = backup.backup_mails(
                 backup_storage_path=config.BACKUP_STORAGE_PATH, encrypt=use_encrypt
             )
