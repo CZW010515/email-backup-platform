@@ -11,19 +11,23 @@ basedir = os.path.abspath(os.path.dirname(__file__))
 class Config:
     """基础配置"""
 
-    # 应用密钥
+    # 应用密钥（生产环境务必通过环境变量设置）
     SECRET_KEY = os.environ.get("SECRET_KEY") or "dev-secret-key-change-in-production"
 
-    # 数据库配置
-    SQLALCHEMY_DATABASE_URI = (
-        os.environ.get("DATABASE_URL")
-        or "mysql+pymysql://root:root@localhost:3306/mail_backup?charset=utf8mb4"
+    # 数据库配置（优先 DATABASE_URL，或 DB_* 分项；勿在仓库写真实密码）
+    _db_user = os.environ.get("DB_USER", "root")
+    _db_password = os.environ.get("DB_PASSWORD", "")
+    _db_host = os.environ.get("DB_HOST", "127.0.0.1")
+    _db_port = os.environ.get("DB_PORT", "3306")
+    _db_name = os.environ.get("DB_NAME", "mail_backup")
+    SQLALCHEMY_DATABASE_URI = os.environ.get("DATABASE_URL") or (
+        f"mysql+pymysql://{_db_user}:{_db_password}@{_db_host}:{_db_port}/{_db_name}?charset=utf8mb4"
     )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ECHO = False  # 是否打印SQL语句
 
     # JWT配置
-    JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY") or "jwt-secret-key"
+    JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY") or SECRET_KEY
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=24)
 
     # Maddy邮件服务器配置（传输加密：默认 993 + TLS）

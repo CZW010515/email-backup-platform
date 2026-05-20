@@ -63,7 +63,16 @@ celerybeat.pid
 .env
 .env.local
 .env.*.local
+!.env.example
 .venv
+
+# Maddy 运行时数据（勿提交邮件库、账号哈希、TLS 私钥）
+maddy_data/mail.db
+maddy_data/mail.db-*
+maddy_data/mail.db.bak*
+maddy_data/passwd
+maddy_data/tls/
+maddy_data/interception_log.jsonl
 
 # Flask
 instance/
